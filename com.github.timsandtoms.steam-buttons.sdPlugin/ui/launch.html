@@ -144,13 +144,7 @@
           <label class="sg-filter" id="sg-dim-wrap">Size
             <select id="sg-dim"></select>
           </label>
-          <label class="sg-filter">Type
-            <select id="sg-kind">
-              <option value="">Still and animated</option>
-              <option value="static">Still only</option>
-              <option value="animated">Animated only</option>
-            </select>
-          </label>
+          <button type="button" id="sg-load" class="btn sg-load" hidden>&#8635; Load artwork</button>
         </div>
 
         <div id="sg-grid" class="sg-grid" role="listbox" aria-label="SteamGridDB artwork" tabindex="-1"></div>
@@ -245,8 +239,8 @@
       <input id="opt-sgdb-key" type="password" class="mono" spellcheck="false" autocomplete="off" placeholder="Needed for the SteamGridDB icon option">
       <p class="hint">Free from steamgriddb.com (Preferences &rarr; API). Stored in OpenDeck's plugin settings on this computer and only sent to steamgriddb.com.</p>
     </div>
-    <label class="check"><input type="checkbox" id="opt-sgdb-humor"> <span>SteamGridDB: include humorous artwork</span></label>
-    <label class="check"><input type="checkbox" id="opt-sgdb-nsfw"> <span>SteamGridDB: include adult (NSFW) artwork</span></label>
+    <label class="check"><input type="checkbox" id="opt-sgdb-humor"> <span>SteamGridDB: include assets tagged as Humor</span></label>
+    <label class="check"><input type="checkbox" id="opt-sgdb-nsfw"> <span>SteamGridDB: include assets tagged as NSFW</span></label>
 
     <details class="diag">
       <summary>Scan details</summary>
@@ -256,7 +250,6 @@
 
 </main>
 <script src="../shared/url-tools.js"></script>
-<script src="../shared/anim-tools.js"></script>
 <script src="launch.js"></script>
 </body>
 </html>

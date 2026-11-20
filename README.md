@@ -7,7 +7,7 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 - **Your whole library in one list**: installed games, games you own but haven't installed, and your non-Steam shortcuts, with filters and search.
 - **Automatic button icons** from Steam's artwork: cropped cover art, the whole cover, or Steam's small icon.
 - **Custom crop editor**: drag, zoom and rotate the art until it fits the key the way you want.
-- **SteamGridDB art**: browse grids, heroes, logos and icons from the community, still or animated, and put any of them on a button (needs a free API key).
+- **SteamGridDB art**: browse grids, heroes, logos and icons from the community and put any of them on a button (needs a free API key).
 - **Launch options**: add options like `-novid` or `-windowed` to a button with one click.
 - **Run, launch or show Steam's launch-option picker**, per button.
 - **Undo / redo** for every icon change.
@@ -33,7 +33,7 @@ Or download `com.github.timsandtoms.steam-buttons.sdPlugin.zip` from the [latest
 
 ## SteamGridDB
 
-To use SteamGridDB art you need your own free API key: sign in at [steamgriddb.com](https://www.steamgriddb.com/), go to **Preferences → API**, and paste the key into the plugin's **Settings**. The key stays on your computer and is only ever sent to steamgriddb.com. Adult and humorous artwork is hidden unless you turn it on in Settings.
+To use SteamGridDB art you need your own free API key: sign in at [steamgriddb.com](https://www.steamgriddb.com/), go to **Preferences → API**, and paste the key into the plugin's **Settings**. The key stays on your computer and is only ever sent to steamgriddb.com. Assets tagged as NSFW or Humor are hidden unless you turn them on in Settings.
 
 ## Privacy
 
