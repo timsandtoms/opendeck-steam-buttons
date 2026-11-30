@@ -37,6 +37,22 @@
           "TitleAlignment": "bottom"
         }
       ]
+    },
+    {
+      "Name": "Launch Recent",
+      "UUID": "com.github.timsandtoms.steam-buttons.recent",
+      "Icon": "imgs/recent",
+      "Tooltip": "Launch one of your most recently played games (1st to 5th). The button follows the list by itself.",
+      "PropertyInspectorPath": "ui/recent.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/recent-key",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom"
+        }
+      ]
     }
   ]
 }

@@ -11,6 +11,10 @@ const { scanLibrary, lookupApp } = require('./lib/steam.js');
 const { ArtService, ImageServer } = require('./lib/images.js');
 const { openSteamUrl } = require('./lib/opener.js');
 const { SteamGridDb } = require('./lib/steamgriddb.js');
+const { RecentTracker } = require('./lib/recent.js');
+const { makeKeyIcon } = require('./lib/keyicon.js');
+
+const RECENT_ACTION = 'com.github.timsandtoms.steam-buttons.recent';
 
 // ------------------------------------------------------------------ args
 
@@ -42,7 +46,7 @@ function log(msg) {
 const art = new ArtService();
 const sgdb = new SteamGridDb();
 const imageServer = new ImageServer(art, sgdb);
-let library = { key: '', data: null };
+let library = { key: '', data: null, ctx: null, games: null, at: 0 };
 let scanning = null;
 
 /**
@@ -64,7 +68,7 @@ async function getLibrary(options, force) {
       games: result.games.map((g) => ({ key: g.key, kind: g.kind, id: g.id, name: g.name, installed: g.installed })),
       meta: Object.assign({ scanMs: Date.now() - t0, scannedAt: new Date().toISOString() }, result.meta)
     };
-    library = { key, data: payload };
+    library = { key, data: payload, ctx: result.ctx, games: result.games, at: t0 };
     log('Scanned Steam library: ' + payload.games.length + ' entries in ' + payload.meta.scanMs + ' ms');
     return Object.assign({}, payload, { cached: false });
   })();
@@ -83,7 +87,7 @@ function registerCustom(id, name) {
 
 // ---------------------------------------------------------- key contexts
 
-/** context -> { settings, appliedIcon } */
+/** context -> { action, settings, appliedIcon, recent? } */
 const contexts = new Map();
 
 /**
@@ -116,6 +120,7 @@ function applyIcon(context, force) {
 
 async function onKeyDown(msg) {
   const context = msg.context;
+  if (msg.action === RECENT_ACTION) { onRecentKeyDown(msg); return; }
   const cached = contexts.get(context);
   const fromEvent = msg.payload && msg.payload.settings;
   const settings = fromEvent && fromEvent.url ? fromEvent : (cached && cached.settings) || fromEvent || {};
@@ -133,6 +138,129 @@ async function onKeyDown(msg) {
     log('No OS launcher accepted ' + url + '; asking the host to open it');
     send({ event: 'openUrl', payload: { url } });
     send({ event: 'showOk', context });
+  }
+}
+
+// ------------------------------------------------------- Launch Recent
+
+/*
+ * Launch Recent keys show and launch the Nth most recently played title. Their game changes on
+ * its own, so the plugin draws their icons itself (lib/keyicon.js) instead of the inspector.
+ * Options shared with the Launch action (Steam folder, online artwork, default icon style and
+ * launch method) come from the plugin's global settings.
+ */
+let globalSettings = {};
+// The Steam folder is a global setting: wait (briefly) for it before the first scan.
+let globalArrived;
+const globalReady = new Promise((resolve) => { globalArrived = resolve; });
+setTimeout(() => globalArrived(), 1500).unref();
+
+function libraryOptions() {
+  return { steamPath: String(globalSettings.steamPath || '') };
+}
+
+const recent = new RecentTracker({
+  load: async (force) => {
+    await globalReady;
+    try { await getLibrary(libraryOptions(), force); } catch (e) { return null; }
+    return library.ctx ? { games: library.games, ctx: library.ctx, scannedAt: library.at } : null;
+  },
+  onChange: () => {
+    for (const context of recentContexts()) {
+      updateRecentKey(context);
+      // An open inspector asks for the new list.
+      send({ event: 'sendToPropertyInspector', action: RECENT_ACTION, context, payload: { event: 'recentChanged' } });
+    }
+  }
+});
+
+function recentContexts() {
+  return [...contexts].filter(([, c]) => c.action === RECENT_ACTION && c.visible).map(([k]) => k);
+}
+
+function recentRank(settings) {
+  const n = Math.round(Number(settings && settings.rank) || 1);
+  return Math.min(5, Math.max(1, n));
+}
+
+function recentStyle(settings) {
+  const s = (settings && settings.iconStyle) || globalSettings.iconStyle || 'cover';
+  return ['cover', 'fit', 'icon'].includes(s) ? s : 'cover';
+}
+
+/** The tracker polls only while some Launch Recent key is on screen. */
+function syncRecentPolling() {
+  if (recentContexts().length) recent.start(5000);
+  else recent.stop();
+}
+
+const recentIcons = new Map(); // "key|style" -> data URL (or '' when there is no artwork)
+
+async function recentIcon(key, style) {
+  const ck = key + '|' + style;
+  if (recentIcons.has(ck)) return recentIcons.get(ck);
+  let icon = '';
+  try {
+    const r = await art.resolve(key, style === 'icon' ? 'icon' : 'portrait');
+    icon = (r && makeKeyIcon(r.data, r.mime, style)) || '';
+  } catch (e) { log('Launch Recent icon for ' + key + ' failed: ' + (e && e.message || e)); }
+  if (recentIcons.size > 60) recentIcons.delete(recentIcons.keys().next().value);
+  recentIcons.set(ck, icon);
+  return icon;
+}
+
+/** Shows the title now in this key's slot (or the default image when the slot is empty). */
+async function updateRecentKey(context, force) {
+  const c = contexts.get(context);
+  if (!c || c.action !== RECENT_ACTION) return;
+  const entry = recent.list[recentRank(c.settings) - 1] || null;
+  const style = recentStyle(c.settings);
+  const showName = !!(c.settings && c.settings.showName);
+  const want = (entry ? entry.key : '') + '|' + style;
+  const st = c.recent || (c.recent = { shown: null, title: null });
+  if (force || st.shown !== want) {
+    st.shown = want;
+    const icon = entry ? await recentIcon(entry.key, style) : '';
+    if (contexts.get(context) !== c || st.shown !== want) return; // changed meanwhile
+    send({ event: 'setImage', context, payload: icon ? { image: icon, target: 0 } : { target: 0 } });
+  }
+  // The title is only touched when "Show the game's name" is on (or was just turned off),
+  // so a title typed into OpenDeck is left alone otherwise.
+  const title = showName ? (entry ? entry.name : '') : null;
+  if (title !== null && (force || title !== st.title)) {
+    send({ event: 'setTitle', context, payload: { title, target: 0 } });
+  } else if (title === null && st.title) {
+    send({ event: 'setTitle', context, payload: { title: '', target: 0 } });
+  }
+  st.title = title;
+}
+
+async function onRecentKeyDown(msg) {
+  const c = contexts.get(msg.context);
+  await recent.refresh(false);
+  const entry = recent.list[recentRank(c && c.settings) - 1];
+  const url = entry && SteamUrl.normalizeForOpen(SteamUrl.forGame(entry.game, globalSettings.defaultMethod || 'run'));
+  if (!url) { send({ event: 'showAlert', context: msg.context }); return; }
+  const ok = await openSteamUrl(url);
+  if (!ok) {
+    log('No OS launcher accepted ' + url + '; asking the host to open it');
+    send({ event: 'openUrl', payload: { url } });
+  }
+  send({ event: 'showOk', context: msg.context });
+  recent.noteLaunch(entry.key);
+}
+
+function onGlobalSettings(settings) {
+  const before = globalSettings;
+  globalSettings = settings || {};
+  globalArrived();
+  art.allowCdn = globalSettings.cdn !== false;
+  const restyle = (before.iconStyle || 'cover') !== (globalSettings.iconStyle || 'cover');
+  if (String(before.steamPath || '') !== String(globalSettings.steamPath || '')) {
+    recentIcons.clear();
+    recent.refresh(true).then(() => { for (const k of recentContexts()) updateRecentKey(k, true); });
+  } else if (restyle) {
+    for (const k of recentContexts()) updateRecentKey(k);
   }
 }
 
@@ -183,6 +311,18 @@ async function onSendToPlugin(msg) {
       toInspector(msg, Object.assign({ event: 'sgdbAssets', requestId: p.requestId, base }, page));
     } else if (p.cmd === 'sgdbImage') {
       toInspector(msg, { event: 'sgdbImage', url: p.url, dataUrl: await sgdb.imageDataUrl(String(p.url || '')) });
+    } else if (p.cmd === 'recentList') {
+      if (p.refresh) await recent.refresh(true);
+      else if (!recent.timer) await recent.refresh(false);
+      const items = recent.list.slice(0, 5);
+      const pick = items[recentRank(p) - 1];
+      const style = ['cover', 'fit', 'icon'].includes(p.style) ? p.style : 'cover';
+      toInspector(msg, {
+        event: 'recentList', requestId: p.requestId,
+        items: items.map((e) => ({ key: e.key, name: e.name, t: e.t })),
+        icon: pick ? await recentIcon(pick.key, style) : '',
+        steamFound: !!library.ctx
+      });
     } else if (p.cmd === 'image') {
       const dataUrl = await art.resolveDataUrl(String(p.key), String(p.kind));
       toInspector(msg, { event: 'image', key: p.key, kind: p.kind, dataUrl });
@@ -197,7 +337,10 @@ async function onSendToPlugin(msg) {
 
 function connect() {
   ws = new WebSocket('ws://127.0.0.1:' + PORT);
-  ws.on('open', () => send({ event: REGISTER_EVENT, uuid: PLUGIN_UUID }));
+  ws.on('open', () => {
+    send({ event: REGISTER_EVENT, uuid: PLUGIN_UUID });
+    send({ event: 'getGlobalSettings', context: PLUGIN_UUID });
+  });
   ws.on('close', () => process.exit(0));
   ws.on('error', (e) => { console.error('websocket error', e && e.message); });
   ws.on('message', (raw) => {
@@ -205,22 +348,36 @@ function connect() {
     try { msg = JSON.parse(String(raw)); } catch (e) { return; }
     switch (msg.event) {
       case 'willAppear': {
-        contexts.set(msg.context, { settings: (msg.payload && msg.payload.settings) || {}, appliedIcon: null });
-        noteAssignment(msg.context, contexts.get(msg.context).settings);
-        applyIcon(msg.context, true);
+        const settings = (msg.payload && msg.payload.settings) || {};
+        contexts.set(msg.context, { action: msg.action, settings, appliedIcon: null, visible: true });
+        if (msg.action === RECENT_ACTION) {
+          syncRecentPolling();
+          updateRecentKey(msg.context, true);
+        } else {
+          noteAssignment(msg.context, settings);
+          applyIcon(msg.context, true);
+        }
         break;
       }
       case 'willDisappear':
         contexts.delete(msg.context);
+        if (msg.action === RECENT_ACTION) syncRecentPolling();
         break;
       case 'didReceiveSettings': {
-        const c = contexts.get(msg.context) || { appliedIcon: null };
+        const c = contexts.get(msg.context) || { action: msg.action, appliedIcon: null, visible: false };
         c.settings = (msg.payload && msg.payload.settings) || {};
         contexts.set(msg.context, c);
-        noteAssignment(msg.context, c.settings);
-        applyIcon(msg.context, false);
+        if (c.action === RECENT_ACTION) {
+          updateRecentKey(msg.context);
+        } else {
+          noteAssignment(msg.context, c.settings);
+          applyIcon(msg.context, false);
+        }
         break;
       }
+      case 'didReceiveGlobalSettings':
+        onGlobalSettings(msg.payload && msg.payload.settings);
+        break;
       case 'keyDown':
         onKeyDown(msg);
         break;

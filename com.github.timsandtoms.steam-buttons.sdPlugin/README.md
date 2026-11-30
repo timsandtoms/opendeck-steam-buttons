@@ -47,6 +47,21 @@ steam://launch/730/dialog//-novid%20-windowed/    dialog + launch options
 steam://rungameid/<64-bit id>                     non-Steam shortcuts
 ```
 
+## Launch Recent
+
+Drag **Steam Buttons → Launch Recent** onto a key. It shows and launches one of your recently played games, like the recent games in Steam's tray menu, and follows the list by itself as you play.
+
+| Control | What it does |
+| --- | --- |
+| **Recently played game** | Which one the key shows: the most recent, 2nd, 3rd, 4th or 5th. Clicking a game in the list below picks its slot. |
+| **Button icon** | Cover art cropped, whole cover art, or Steam's small icon; or the default from a Launch button's Settings. |
+| **Show the game's name as the button title** | Puts the name on the key and keeps it up to date. Off, the plugin leaves the title alone, so one typed into OpenDeck stays. |
+| **Check again** | Re-reads Steam now (it is otherwise checked every few seconds while the key is on screen). |
+
+Only installed games and non-Steam shortcuts are listed. The key launches with the default method from a Launch button's Settings (`run`, `launch` or `dialog`), and uses the same Steam folder and online-artwork settings.
+
+Play times come from Steam's files: `LastPlayed` in `userdata/<you>/config/localconfig.vdf` and in each `appmanifest_*.acf`, and `LastPlayTime` in `shortcuts.vdf`; the newest wins. Steam doesn't always save these the moment a game starts, so the game Steam reports as running (`RunningAppID` in the Windows registry, or `registry.vdf` on Linux / macOS) and any game launched from one of this plugin's keys count as played right away.
+
 ## How the library is found
 
 * **Installed**: `appmanifest_*.acf` in every Steam library folder (Proton, Steam Linux Runtime, redistributables and other tools are hidden).

@@ -13,7 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
 const vdf = require('./vdf');
 
 const { ci, ciPath } = vdf;
@@ -217,7 +217,7 @@ function readShortcuts(userDir) {
       if (Number(ci(entry, 'IsHidden') || 0) === 1) continue;
       let appid = ci(entry, 'appid');
       appid = appid === undefined ? (crc32(exe + name) | 0x80000000) >>> 0 : Number(appid) >>> 0;
-      out.push({ appid, name, icon: ci(entry, 'icon') || '' });
+      out.push({ appid, name, icon: ci(entry, 'icon') || '', lastPlayed: Number(ci(entry, 'LastPlayTime') || 0) >>> 0 });
     }
   } catch (e) { /* no shortcuts */ }
   return out;
@@ -470,8 +470,100 @@ async function scanLibrary(options) {
       appInfoEntries: info.size,
       warnings
     },
-    ctx: { root, userDir: user && user.dir, findLocal: makeArtFinder(root, user && user.dir) }
+    ctx: { root, userDir: user && user.dir, libs, findLocal: makeArtFinder(root, user && user.dir) }
   };
+}
+
+// -------------------------------------------------------- recently played
+
+function manifestFiles(libs) {
+  const out = [];
+  for (const lib of libs || []) {
+    for (const sa of ['steamapps', 'SteamApps']) {
+      const dir = path.join(lib, sa);
+      for (const f of readdir(dir)) if (/^appmanifest_\d+\.acf$/i.test(f)) out.push(path.join(dir, f));
+    }
+  }
+  return out;
+}
+
+/**
+ * When each title was last played, in Unix seconds, keyed like the library ('s<appid>' for
+ * Steam apps, 'n<appid>' for non-Steam shortcuts). Steam keeps this in several files and
+ * doesn't always write all of them straight away, so the latest of them wins:
+ *   - userdata/<id>/config/localconfig.vdf   apps/<appid>/LastPlayed
+ *   - steamapps/appmanifest_<appid>.acf       LastPlayed (installed games, every library)
+ *   - userdata/<id>/config/shortcuts.vdf      LastPlayTime (non-Steam shortcuts)
+ * @param {{userDir?: string, libs?: string[]}} ctx the scan's ctx
+ * @returns {Map<string, number>}
+ */
+function readLastPlayed(ctx) {
+  const out = new Map();
+  const note = (key, t) => {
+    t = Number(t) || 0;
+    if (t > 0 && t > (out.get(key) || 0)) out.set(key, t);
+  };
+  if (!ctx) return out;
+  if (ctx.userDir) {
+    try {
+      const lc = vdf.readTextFile(path.join(ctx.userDir, 'config', 'localconfig.vdf'));
+      const apps = ciPath(lc, 'UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps');
+      if (apps && typeof apps === 'object') {
+        for (const [id, app] of Object.entries(apps)) if (/^\d+$/.test(id)) note('s' + Number(id), ci(app, 'LastPlayed'));
+      }
+    } catch (e) { /* no localconfig */ }
+    for (const s of readShortcuts(ctx.userDir)) note('n' + s.appid, s.lastPlayed);
+  }
+  for (const f of manifestFiles(ctx.libs)) {
+    try {
+      const st = ci(vdf.readTextFile(f), 'AppState');
+      if (st) note('s' + Number(ci(st, 'appid')), ci(st, 'LastPlayed'));
+    } catch (e) { /* damaged manifest */ }
+  }
+  return out;
+}
+
+/** A cheap fingerprint of the files readLastPlayed reads: it changes when any of them does. */
+function lastPlayedSignature(ctx) {
+  if (!ctx) return '';
+  const files = manifestFiles(ctx.libs);
+  if (ctx.userDir) files.push(path.join(ctx.userDir, 'config', 'localconfig.vdf'), path.join(ctx.userDir, 'config', 'shortcuts.vdf'));
+  return files.map((f) => mtime(f)).join(',') + '#' + files.length;
+}
+
+/**
+ * The Steam app that is running right now (0 if none), from Steam's registry: the Windows
+ * registry, or registry.vdf on Linux / macOS. Used so a game shows up as most recent as soon as
+ * it starts, before Steam gets round to saving its play times.
+ * @returns {Promise<number>}
+ */
+function runningAppId(root) {
+  if (process.platform === 'win32') {
+    return new Promise((resolve) => {
+      execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'],
+        { encoding: 'utf8', timeout: 3000, windowsHide: true }, (err, out) => {
+          const m = !err && /RunningAppID\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(out || '');
+          resolve(m ? parseInt(m[1], 16) : 0);
+        });
+    });
+  }
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, '.steam', 'registry.vdf'),
+    path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.steam', 'registry.vdf'),
+    root && path.join(root, 'registry.vdf'),
+    root && path.join(root, '..', 'registry.vdf')
+  ].filter(Boolean);
+  let best = null;
+  for (const f of candidates) {
+    const t = mtime(f);
+    if (t && (!best || t > best.t)) best = { f, t };
+  }
+  if (!best) return Promise.resolve(0);
+  try {
+    const v = vdf.readTextFile(best.f);
+    return Promise.resolve(Number(ciPath(v, 'Registry', 'HKCU', 'Software', 'Valve', 'Steam', 'RunningAppID')) || 0);
+  } catch (e) { return Promise.resolve(0); }
 }
 
 const rootMemo = new Map();
@@ -503,4 +595,7 @@ async function lookupApp(appid, opts) {
   return { name: name || null };
 }
 
-module.exports = { scanLibrary, lookupApp, locateSteam, shortcutGameId, crc32, imageSize };
+module.exports = {
+  scanLibrary, lookupApp, locateSteam, shortcutGameId, crc32, imageSize,
+  readLastPlayed, lastPlayedSignature, runningAppId
+};

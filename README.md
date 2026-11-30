@@ -11,6 +11,7 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 - **Launch options**: add options like `-novid` or `-windowed` to a button with one click.
 - **Run, launch or show Steam's launch-option picker**, per button.
 - **Undo / redo** for every icon change.
+- **Launch Recent**: a button that always shows and launches your 1st–5th most recently played game, like the recent games in Steam's tray menu, and updates by itself.
 - Works on **Windows, macOS and Linux**, including Flatpak Steam.
 
 ## Requirements
@@ -31,6 +32,8 @@ Or download `com.github.timsandtoms.steam-buttons.sdPlugin.zip` from the [latest
 2. Click the search box and pick a game or program. The key takes its icon right away.
 3. Optional: change the icon style, add launch options, or choose **SteamGridDB art…** for community artwork.
 
+For your recently played games, drag **Steam Buttons → Launch Recent** onto a key and pick which one it shows (most recent, 2nd, … 5th). The key changes by itself when you play something else.
+
 ## SteamGridDB
 
 To use SteamGridDB art you need your own free API key: sign in at [steamgriddb.com](https://www.steamgriddb.com/), go to **Preferences → API**, and paste the key into the plugin's **Settings**. The key stays on your computer and is only ever sent to steamgriddb.com. Assets tagged as NSFW or Humor are hidden unless you turn them on in Settings.
@@ -42,6 +45,7 @@ The plugin reads your Steam library from the files on your computer. It only goe
 ## Troubleshooting
 
 - **"Steam wasn't found"**: enter your Steam folder in Settings.
+- **A Launch Recent key is slow to change after you start a game**: it usually updates within a few seconds, but Steam sometimes saves play times later. Games started from one of this plugin's keys move to the top straight away.
 - **Nothing happens when you press the key**: check OpenDeck's plugin log. On Linux the plugin tries `xdg-open`, `gio open`, `flatpak-spawn --host xdg-open`, then `steam`.
 - **SteamGridDB says the key was rejected**: copy it again from steamgriddb.com → Preferences → API (no spaces).
 - **SteamGridDB has nothing for a title**: use the search box in the SteamGridDB panel to pick the right game. Non-Steam shortcuts are matched by name, so they often need this.

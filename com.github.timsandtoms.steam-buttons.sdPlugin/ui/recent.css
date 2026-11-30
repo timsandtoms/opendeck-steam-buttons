@@ -1,0 +1,16 @@
+/* Launch Recent inspector: additions to launch.css */
+.current { margin-top: 10px; }
+.name-check { margin-top: 10px; }
+.recent-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.recent-list:empty { display: none; }
+.recent-list li { margin: 0; }
+.recent-list li + li { border-top: 1px solid var(--line); }
+.recent-list button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px;
+  background: var(--field); color: var(--text); border: 0; font: inherit; text-align: left; cursor: pointer;
+}
+.recent-list button:hover { background: var(--panel); }
+.recent-list button[aria-current="true"] { box-shadow: inset 3px 0 0 var(--accent); background: var(--panel); }
+.recent-list .rank { flex: none; width: 1.5em; color: var(--muted); text-align: right; }
+.recent-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-list .when { flex: none; color: var(--muted); font-size: 12px; }

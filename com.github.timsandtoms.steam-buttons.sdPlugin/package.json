@@ -5,6 +5,8 @@
   "description": "Steam Buttons - launch Steam games and programs from OpenDeck",
   "license": "MIT",
   "dependencies": {
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
     "ws": "^8.18.0"
   }
 }

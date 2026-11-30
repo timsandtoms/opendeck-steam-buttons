@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Steam Buttons – Launch Recent</title>
+  <link rel="stylesheet" href="launch.css">
+  <link rel="stylesheet" href="recent.css">
+</head>
+<body>
+<main>
+
+  <section class="block">
+    <label for="rank">Recently played game</label>
+    <select id="rank">
+      <option value="1">Most recent</option>
+      <option value="2">2nd most recent</option>
+      <option value="3">3rd most recent</option>
+      <option value="4">4th most recent</option>
+      <option value="5">5th most recent</option>
+    </select>
+    <div class="current" id="current">
+      <div class="key-preview" id="key-preview" aria-hidden="true"></div>
+      <div class="current-text">
+        <div class="current-name" id="current-name">Looking for your recent games…</div>
+        <div class="current-sub" id="current-sub"></div>
+      </div>
+    </div>
+    <p class="hint">The button follows the list by itself: when you play something, every Launch Recent button moves along, like the recent games in Steam&#8217;s tray menu.</p>
+  </section>
+
+  <section class="block">
+    <label for="icon-style">Button icon</label>
+    <select id="icon-style">
+      <option value="">Default for new entries</option>
+      <option value="cover">Cover art, cropped to a square</option>
+      <option value="fit">Cover art, whole image</option>
+      <option value="icon">Small game icon</option>
+    </select>
+    <label class="check name-check"><input type="checkbox" id="show-name"> <span>Show the game&#8217;s name as the button title</span></label>
+  </section>
+
+  <section class="block">
+    <div class="row between">
+      <span class="label">Your recently played games</span>
+      <button type="button" id="refresh" class="link">Check again</button>
+    </div>
+    <ol id="recent-list" class="recent-list" aria-label="Recently played games"></ol>
+    <p id="status" class="hint" role="status" aria-live="polite"></p>
+    <p class="hint">Only installed games and non-Steam shortcuts are listed. The Steam folder, online artwork,
+      default icon and launch method (<code id="method-hint">steam://run</code>) are shared with Launch buttons:
+      change them under Settings in any Launch button.</p>
+  </section>
+
+</main>
+<script src="recent.js"></script>
+</body>
+</html>
