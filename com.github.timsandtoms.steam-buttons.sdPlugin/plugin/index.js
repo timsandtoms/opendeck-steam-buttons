@@ -377,14 +377,14 @@ const PROVIDERS = {
   },
   [POOL_KNOB]: {
     entry: (context, c) => { const pool = poolOf(c); return pool ? poolGame(picks.current(pool, lastPlayed())) : null; },
-    title: (c, game) => (c.controller === 'Encoder' ? (game ? game.name : (poolOf(c) ? poolOf(c).name : 'No pool')) : null),
+    title: () => null,
     launchUrl: (game) => SteamUrl.forGame(game, globalSettings.defaultMethod || 'run'),
     noHold: true,
     activate: () => {}, deactivate: () => {}
   },
   [POOL_DISPLAY]: {
     entry: (context, c) => { const pool = displayPool(c); return pool ? poolGame(picks.current(pool, lastPlayed())) : null; },
-    title: (c, game) => (c.controller === 'Encoder' ? (game ? game.name : '') : null),
+    title: () => null,
     launchUrl: (game) => SteamUrl.forGame(game, globalSettings.defaultMethod || 'run'),
     noHold: true,
     activate: () => {}, deactivate: () => {}
@@ -449,7 +449,20 @@ async function launchGame(context, game) {
   await openUrlForKey(context, url);
 }
 
-const TURN_MODES = ['scroll', 'random', 'shuffle'];
+const TURN_ACTIONS = ['next', 'previous', 'random', 'back'];
+
+/**
+ * What turning one way does: settings.cw (clockwise, positive ticks) and settings.ccw
+ * (counterclockwise, negative ticks). Knobs set up before these existed had one "turn" mode.
+ */
+function turnAction(settings, clockwise) {
+  const own = settings && settings[clockwise ? 'cw' : 'ccw'];
+  if (TURN_ACTIONS.includes(own)) return own;
+  const old = settings && settings.turn;
+  if (old === 'random') return clockwise ? 'random' : 'back';
+  if (old === 'shuffle') return 'random';
+  return clockwise ? 'next' : 'previous';
+}
 
 function onDialRotate(msg) {
   const c = contexts.get(msg.context);
@@ -457,8 +470,13 @@ function onDialRotate(msg) {
   const pool = poolOf(c);
   if (!pool || !pool.items.length) { send({ event: 'showAlert', context: msg.context }); return; }
   const ticks = Math.max(-20, Math.min(20, Math.round(Number(msg.payload && msg.payload.ticks) || 0)));
-  const mode = TURN_MODES.includes(c.settings.turn) ? c.settings.turn : 'scroll';
-  picks.turn(pool, ticks, mode, lastPlayed());
+  if (!ticks) return;
+  const action = turnAction(c.settings, ticks > 0);
+  const n = Math.abs(ticks);
+  if (action === 'next') picks.turn(pool, n, 'scroll', lastPlayed());
+  else if (action === 'previous') picks.turn(pool, -n, 'scroll', lastPlayed());
+  else if (action === 'random') picks.turn(pool, n, 'random', lastPlayed());
+  else picks.turn(pool, -n, 'random', lastPlayed()); // back through earlier picks
   poolChanged(pool.id);
 }
 
@@ -636,14 +654,17 @@ function friendsPrice(c, game) {
     if (!known || !known.loading) {
       prices.set(pk, Object.assign({}, known || { text: '' }, { loading: true, at: (known && known.at) || 0 }));
       web.price(game.id, cc).then((r) => {
-        prices.set(pk, { at: Date.now(), text: r ? r.text : '' });
+        prices.set(pk, { at: Date.now(), text: r ? r.text : '', normal: (r && r.normal) || '' });
       }, () => {
-        prices.set(pk, { at: Date.now() - 50 * 60 * 1000, text: (known && known.text) || '' }); // retry in ~10 minutes
+        prices.set(pk, { at: Date.now() - 50 * 60 * 1000, text: (known && known.text) || '', normal: (known && known.normal) || '' }); // retry in ~10 minutes
       }).then(() => { for (const k of dynamicContexts(FRIENDS_ACTION)) renderDynamic(k); });
     }
   }
-  const text = (prices.get(pk) || {}).text || '';
-  return text ? { sig: 'price:' + text, apply: (icon) => addBadge(icon, text) } : null;
+  const pr = prices.get(pk) || {};
+  if (!pr.text) return null;
+  // On sale: the sale price in green above the normal price. Otherwise just the price.
+  const lines = pr.normal ? [{ text: pr.text, color: [164, 208, 7] }, { text: pr.normal }] : [{ text: pr.text }];
+  return { sig: 'price:' + pr.text + '|' + (pr.normal || ''), apply: (icon) => addBadge(icon, lines) };
 }
 
 /** Owned games launch; others open their store page (in Steam, or the browser if chosen). */
@@ -795,9 +816,21 @@ async function saveGameIcon(p) {
 
 // ------------------------------------------------- global settings arrive
 
+let globalSeen = false;
+let globalRelayed = '';
+
 function onGlobalSettings(settings) {
   const before = globalSettings;
   globalSettings = settings || {};
+  // OpenDeck only tells the plugin when an inspector changes the shared settings, and the other
+  // inspectors stay loaded (hidden) with their old copy. Saving them again from the plugin
+  // sends the new settings to every inspector. (The first answer is our own request at start.)
+  const json = JSON.stringify(globalSettings);
+  if (globalSeen && json !== globalRelayed) {
+    globalRelayed = json;
+    send({ event: 'setGlobalSettings', context: PLUGIN_UUID, payload: globalSettings });
+  }
+  globalSeen = true;
   globalArrived();
   art.allowCdn = globalSettings.cdn !== false;
   if (!storeMoving && require('path').resolve(iconDir()) !== require('path').resolve(store.dir)) {
@@ -902,6 +935,10 @@ async function onSendToPlugin(msg) {
       } catch (e) {
         toInspector(msg, { event: 'friendList', requestId: p.requestId, friends: [], error: { code: e.code || 'error', message: e.message } });
       }
+    } else if (p.cmd === 'storeRegion') {
+      let currency = null, error = null;
+      try { currency = await web.storeCurrency(); } catch (e) { error = e.message; }
+      toInspector(msg, { event: 'storeRegion', requestId: p.requestId, currency, error });
     } else if (p.cmd === 'saveGameIcon') {
       await saveGameIcon(p);
     } else if (p.cmd === 'iconFolderInfo') {
@@ -938,6 +975,11 @@ function onWillAppear(msg) {
   if (c.held === undefined) delete c.held;
   contexts.set(msg.context, c);
   if (PROVIDERS[msg.action]) {
+    // Knob screens show just the picture (no title): set the layout too, since knobs added
+    // before the layout changed keep the one they were created with.
+    if (c.controller === 'Encoder' && (msg.action === POOL_KNOB || msg.action === POOL_DISPLAY)) {
+      send({ event: 'setFeedbackLayout', context: msg.context, payload: { layout: 'layouts/pool.json' } });
+    }
     if (msg.action === FRIENDS_ACTION) updateFriendWatch();
     syncProviderPolling(msg.action);
     renderDynamic(msg.context, true);

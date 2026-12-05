@@ -70,13 +70,23 @@ Drag **Steam Buttons → Launch Friends** onto a key, tick the friends it should
 
 It needs your own **Steam Web API key** (free at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey); no password). Steam doesn't keep friends' status on your computer, so the plugin asks Steam's servers, every 30 seconds while the key is on screen and only about the friends that key follows. The key is stored in OpenDeck's plugin settings and only sent to Steam. Notification settings in Steam make no difference.
 
+What the key is used for, and how often:
+
+| Use | How often |
+| --- | --- |
+| What the friends you follow are playing | Every 30 seconds while a Launch Friends key is on screen (one request per 100 friends) |
+| Your friend list | When you open a Launch Friends panel (at most every 30 seconds) |
+| Your list of owned games | Every 30 minutes |
+
+Steam allows 100,000 Web API requests a day per key. The plugin never makes more than 30 a minute or 20,000 a day, and if Steam asks it to slow down it pauses (2 minutes, doubling up to 30). Store prices don't use the key: each game's price is looked up at most once an hour, no more than 30 prices every 5 minutes, and if the store refuses, prices pause for 10 minutes.
+
 **Limitation:** Steam only reports a friend's current game when their profile's game details are visible to your key. Friends whose profile is private or friends-only (marked *hidden* in the list) may never show a game. Steam also doesn't say when a friend started playing, so "most recently started" means the plugin noticed it most recently (within about 30 seconds).
 
 | Control | What it does |
 | --- | --- |
 | **Friends to follow** | Your friend list with their status; ticked friends come first. **Refresh** reloads it. |
 | **Which games** | *Only games installed on this computer*, *Any game I own* (Steam's list of your games, plus what is on this computer), or *Any game*: games you don't own open their store page instead of launching. |
-| **Show the price on games I don't own** | Draws the store price on the icon (*Any game* only). Settings → **Prices for** picks the country; by default Steam uses your region. |
+| **Show the price on games I don't own** | Draws the store price on the icon (*Any game* only). On sale, the sale price is shown in green above the normal price. Settings → **Prices for** picks the country; by default Steam picks a region from your connection, and the line below that setting says which currency it gives, so you can tell whether to change it. |
 | **When nobody is playing** | Show the followed friend who is online (Online before Away before Busy; among equals, whoever came online most recently), or the action's default icon if nobody is; or **keep the last game**. |
 | **Button icon** | The full icon editor, for the game the key shows right now; saved for that game like every other icon. |
 
@@ -86,10 +96,10 @@ Friends playing non-Steam games are ignored, unless you have a game or shortcut 
 
 A **pool** is a named list of games, such as *Multiplayer* or *Singleplayer*. Each pool has a current pick that knobs move and displays show.
 
-* **Pool Knob** goes on a knob (dial). Turning it moves through its pool: in order, at random (turning back returns to earlier picks), or at random either way. Pressing it launches the pick, picks at random, or does nothing; tapping its screen (on devices where knobs have one, like the Stream Deck +) does the same, separately configurable. If the knob has a screen strip, it shows the pick and its name there.
+* **Pool Knob** goes on a knob (dial). Each direction has its own setting: **next** or **previous** game in the pool, **a random game**, or **back to the previous pick** (retracing earlier picks one at a time; after going back, a turn set to random steps forward through those picks again before picking new ones). The defaults are next for clockwise and previous for counterclockwise. Pressing it launches the pick, picks at random, or does nothing; tapping its screen (on devices where knobs have one, like the Stream Deck +) does the same, separately configurable. If the knob has a screen strip, it shows the pick's icon there, without a title.
 * **Pool Display** goes on any key with a screen (or a screen-strip slot). It shows the latest pick from the pools you tick (none ticked = all pools), whichever pool changed last, and pressing it launches that game. So knobs on one device (for example an Ajazz AKP03E) can drive a display on another (an AKP153E), and several knobs, one per pool, can share one display.
 
-Pools are created, renamed, deleted and filled from either action's panel: **New pool**, the name box, and the search box (click a game to add it; click it again to take it out). Order them by hand (drag, or the arrows), A–Z, or recently played first. Pools are kept in the plugin's settings, so removing a knob or display doesn't delete its pool; picks are kept in `pool-state.json` in the plugin's data folder so they survive restarts. The icon editor in these panels edits the current pick's icon, saved for that game as usual.
+Pools are created, renamed, deleted and filled in the **Pool Editor** in either action's panel: **New pool**, **Current pool name**, and the search box (click a game to add it; click it again to take it out). Order them by hand (drag, or the arrows), A–Z, or recently played first. Pools are kept in the plugin's settings, so removing a knob or display doesn't delete its pool; picks are kept in `pool-state.json` in the plugin's data folder so they survive restarts. The icon editor in these panels edits the current pick's icon, saved for that game as usual.
 
 ## Saved icons
 

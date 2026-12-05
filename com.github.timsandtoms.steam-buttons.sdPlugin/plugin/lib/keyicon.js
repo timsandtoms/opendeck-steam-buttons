@@ -160,24 +160,34 @@ function loadFont() {
   return font;
 }
 
+const WHITE = [255, 255, 255];
+
 /**
- * Draws a small label (a price) in a dark rounded box along the bottom of a key icon.
+ * Draws small labels (prices) in a dark rounded box along the bottom of a key icon, one line
+ * each, top to bottom.
  * @param {string} iconUrl a JPEG or PNG data URL (normally 144 x 144)
+ * @param {string|{text: string, color?: number[]}[]} lines one text, or lines with an RGB colour
  * @returns {string} a JPEG data URL (the icon unchanged if it can't be read)
  */
-function addBadge(iconUrl, text) {
+function addBadge(iconUrl, lines) {
   const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(String(iconUrl || ''));
-  text = String(text || '').trim();
-  if (!m || !text) return iconUrl;
+  if (!Array.isArray(lines)) lines = [{ text: lines }];
+  lines = lines.map((l) => ({ text: String((l && l.text) || '').trim(), color: (l && l.color) || WHITE })).filter((l) => l.text);
+  if (!m || !lines.length) return iconUrl;
   const img = decode(Buffer.from(m[2], 'base64'));
   if (!img) return iconUrl;
   const f = loadFont();
-  let chars = [...text].filter((ch) => f.glyphs[ch]);
   const widthOf = (cs) => cs.reduce((n, ch) => n + f.glyphs[ch][1], 0);
   const maxW = img.w - 16;
-  while (chars.length > 1 && widthOf(chars) > maxW) chars = chars.slice(0, -1);
-  const tw = widthOf(chars);
-  const boxW = Math.min(img.w - 4, tw + 12), boxH = f.h + 6;
+  for (const l of lines) {
+    let chars = [...l.text].filter((ch) => f.glyphs[ch]);
+    while (chars.length > 1 && widthOf(chars) > maxW) chars = chars.slice(0, -1);
+    l.chars = chars;
+    l.w = widthOf(chars);
+  }
+  const tw = Math.max(...lines.map((l) => l.w));
+  const lineH = f.h - 2;
+  const boxW = Math.min(img.w - 4, tw + 12), boxH = lineH * lines.length + 6;
   const bx = Math.round((img.w - boxW) / 2), by = img.h - boxH - 4;
   const r = 6;
   const rgb = img.rgb, W = img.w;
@@ -191,23 +201,26 @@ function addBadge(iconUrl, text) {
       rgb[p] *= 0.2; rgb[p + 1] *= 0.2; rgb[p + 2] *= 0.2;
     }
   }
-  // text, white
-  let tx = bx + Math.round((boxW - tw) / 2);
-  const ty = by + 3;
-  for (const ch of chars) {
-    const [gx, gw] = f.glyphs[ch];
-    for (let y = 0; y < f.h; y++) {
-      for (let x = 0; x < gw; x++) {
-        const a = f.px[y * f.w + gx + x] / 255;
-        if (!a) continue;
-        const px = tx + x, py = ty + y;
-        if (px < 0 || px >= W || py < 0 || py >= img.h) continue;
-        const p = (py * W + px) * 3;
-        rgb[p] += (255 - rgb[p]) * a; rgb[p + 1] += (255 - rgb[p + 1]) * a; rgb[p + 2] += (255 - rgb[p + 2]) * a;
+  // the lines, each centred, in its colour
+  lines.forEach((l, li) => {
+    let tx = bx + Math.round((boxW - l.w) / 2);
+    const ty = by + 3 + li * lineH - 1;
+    const [cr, cg, cb] = l.color;
+    for (const ch of l.chars) {
+      const [gx, gw] = f.glyphs[ch];
+      for (let y = 0; y < f.h; y++) {
+        for (let x = 0; x < gw; x++) {
+          const a = f.px[y * f.w + gx + x] / 255;
+          if (!a) continue;
+          const px = tx + x, py = ty + y;
+          if (px < 0 || px >= W || py < by || py >= by + boxH || py >= img.h) continue;
+          const p = (py * W + px) * 3;
+          rgb[p] += (cr - rgb[p]) * a; rgb[p + 1] += (cg - rgb[p + 1]) * a; rgb[p + 2] += (cb - rgb[p + 2]) * a;
+        }
       }
+      tx += gw;
     }
-    tx += gw;
-  }
+  });
   return toJpegDataUrl(rgb, img.w, img.h);
 }
 

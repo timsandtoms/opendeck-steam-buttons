@@ -52,7 +52,7 @@ test('summaries, friends and owned games are parsed; only Steam hosts are contac
     state: 1, gameId: '730', gameName: 'Counter-Strike 2', visible: true
   });
   assert.deepEqual([...await web.ownedApps(KEY, '76561198000000009')], ['10', '20']);
-  assert.deepEqual(await web.price(600, 'us'), { text: '$9.99', free: false });
+  assert.deepEqual(await web.price(600, 'us'), { text: '$9.99', free: false, discount: 0, normal: '' });
   assert.deepEqual(await web.price(700, ''), { text: 'Free', free: true });
   assert.ok(log.every((u) => /^(api|store)\.steampowered\.com\//.test(u)));
   assert.ok(log.some((u) => u.includes('cc=US')));

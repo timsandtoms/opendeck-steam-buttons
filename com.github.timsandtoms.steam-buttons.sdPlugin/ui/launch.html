@@ -84,21 +84,27 @@
         last. Pressing the display launches what it shows.</p>
     </div>
 
-    <label for="pool-select" id="pool-select-label">Pool</label>
+    <h2 class="section-title">Pool Editor</h2>
+    <label for="pool-select" id="pool-select-label">This knob&#8217;s pool</label>
     <div class="row tight pool-row">
       <select id="pool-select"></select>
       <button type="button" id="pool-new" class="btn">New pool</button>
       <button type="button" id="pool-delete" class="btn">Delete</button>
     </div>
-    <div id="pool-editor">
-      <div class="row tight pool-row">
-        <input id="pool-name" type="text" autocomplete="off" spellcheck="false" aria-label="Pool name" placeholder="Pool name">
-        <select id="pool-sort" aria-label="Order">
+    <div id="pool-editor" class="pool-editor">
+      <div class="pool-field">
+        <label for="pool-name">Current pool name:</label>
+        <input id="pool-name" type="text" autocomplete="off" spellcheck="false" placeholder="Pool name">
+      </div>
+      <div class="pool-field">
+        <label for="pool-sort">Order:</label>
+        <select id="pool-sort">
           <option value="manual">Your order</option>
           <option value="name">A&ndash;Z</option>
           <option value="recent">Recently played first</option>
         </select>
       </div>
+      <span class="label pool-games-label">Games in this pool</span>
       <ol id="pool-items" class="pool-items" aria-label="Games in this pool"></ol>
       <p id="pool-items-hint" class="hint"></p>
     </div>
@@ -106,12 +112,22 @@
       display doesn&#8217;t delete its pool, and any number of knobs and displays can use the same pool.</p>
 
     <div class="only-knob">
-      <label for="knob-turn">Turning the knob</label>
-      <select id="knob-turn">
-        <option value="scroll">Steps through the pool in order</option>
-        <option value="random">Picks at random (turning back returns to earlier picks)</option>
-        <option value="shuffle">Picks at random either way</option>
+      <label for="knob-cw">Turning clockwise (right)</label>
+      <select id="knob-cw">
+        <option value="next">Next game in the pool</option>
+        <option value="previous">Previous game in the pool</option>
+        <option value="random">A random game</option>
+        <option value="back">Back to the previous pick</option>
       </select>
+      <label for="knob-ccw">Turning counterclockwise (left)</label>
+      <select id="knob-ccw">
+        <option value="next">Next game in the pool</option>
+        <option value="previous">Previous game in the pool</option>
+        <option value="random">A random game</option>
+        <option value="back">Back to the previous pick</option>
+      </select>
+      <p class="hint">&#8220;Back to the previous pick&#8221; retraces earlier picks one at a time. After going back, a turn set to
+        &#8220;A random game&#8221; first steps forward through those picks again, then picks new ones.</p>
       <label for="knob-press">Pressing the knob</label>
       <select id="knob-press">
         <option value="launch">Launches the pick</option>
@@ -378,7 +394,12 @@
     <div class="setting">
       <label for="opt-steam-api-key">Steam Web API key</label>
       <input id="opt-steam-api-key" type="password" class="mono" spellcheck="false" autocomplete="off" placeholder="Needed for Launch Friends">
-      <p class="hint">From steamcommunity.com/dev/apikey. Stored in OpenDeck's plugin settings on this computer and only sent to Steam.</p>
+      <p class="hint">From steamcommunity.com/dev/apikey. Only Launch Friends uses it: to see what the friends you follow are
+        playing (one request every 30 seconds while a Launch Friends key is on screen), to load your friend list when you open
+        its panel, and to get your list of owned games (every 30 minutes). Steam allows 100,000 requests a day per key; the
+        plugin never makes more than 30 a minute or 20,000 a day, and pauses when Steam asks it to slow down. Store prices
+        don&#8217;t use the key: each game&#8217;s price is looked up at most once an hour, and no more than 30 prices every
+        5 minutes. The key is stored in OpenDeck&#8217;s plugin settings on this computer and only ever sent to Steam.</p>
     </div>
     <div class="setting">
       <label for="opt-store-open">Store pages open in</label>
@@ -398,6 +419,7 @@
         <option value="PL">Poland</option><option value="NO">Norway</option><option value="CH">Switzerland</option>
         <option value="TR">Turkey</option><option value="UA">Ukraine</option><option value="ZA">South Africa</option>
       </select>
+      <p id="price-region" class="hint" role="status" aria-live="polite"></p>
     </div>
 
     <label class="check"><input type="checkbox" id="opt-cdn"> <span>Look up missing artwork and names online (Steam’s servers)</span></label>

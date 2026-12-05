@@ -5,7 +5,13 @@ body.mode-recent .only-recent, body.mode-friends .only-friends { display: block;
 body.mode-pool-knob .only-pool, body.mode-pool-display .only-pool,
 body.mode-pool-knob .only-knob, body.mode-pool-display .only-display { display: block; }
 body.mode-recent .only-picker, body.mode-friends .only-picker { display: none; }
+.section-title { margin: 22px 0 10px; font-size: 15px; font-weight: 700; color: var(--text); }
 .pool-row { margin-bottom: 8px; flex-wrap: nowrap; }
+.pool-editor { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pool-field { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.pool-field label { flex: 0 0 9.5em; margin: 0; }
+.pool-field input, .pool-field select { flex: 1 1 auto; min-width: 0; width: auto; }
+.pool-games-label { display: block; margin-top: 12px; }
 .pool-row select, .pool-row input { flex: 1 1 auto; min-width: 0; width: auto; }
 .pool-row #pool-sort { flex: 0 0 auto; }
 #pool-name { min-height: 30px; padding: 5px 8px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }

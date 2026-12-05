@@ -164,6 +164,7 @@
       else if (p.event === 'panelShown') onPanelShown();
       else if (p.event === 'slotState') onSlotState(p);
       else if (p.event === 'friendList') onFriendList(p);
+      else if (p.event === 'storeRegion') onStoreRegion(p);
       else if (p.event === 'slotChanged') requestSlot(false);
       else if (p.event === 'storedIcon') settleStored(p);
       else if (p.event === 'iconFolderInfo') onFolderInfo(p);
@@ -1347,6 +1348,8 @@
     renderHistory();
     if (state.mode !== 'launch') requestSlot(false);
     if (state.mode === 'friends') requestFriends(false);
+    // This panel may have sat hidden while another one changed the shared settings.
+    send({ event: 'getGlobalSettings', context: state.uuid });
     // The artwork wall may never have loaded while the panel sat in the background: try again.
     var sg = state.sgdb;
     if (!$('sgdb').hidden && !sg.items.length && !sg.loading && !sg.finding) reloadSgdb();
@@ -2129,12 +2132,22 @@
     } else requestImage(key, 'thumb').then(function (u) { if (u) img.src = u; });
   }
 
+  var TURN_ACTIONS = ['next', 'previous', 'random', 'back'];
+  /** What turning one way does (the knob's own setting, or the older single "turn" mode). */
+  function turnAction(s, clockwise) {
+    var own = s[clockwise ? 'cw' : 'ccw'];
+    if (TURN_ACTIONS.indexOf(own) !== -1) return own;
+    if (s.turn === 'random') return clockwise ? 'random' : 'back';
+    if (s.turn === 'shuffle') return 'random';
+    return clockwise ? 'next' : 'previous';
+  }
+
   function renderPoolPanel() {
     if (state.mode.indexOf('pool') !== 0) return;
     var pools = state.global.pools;
     var knob = state.mode === 'pool-knob';
     var pool = editingPool();
-    $('pool-select-label').textContent = knob ? 'Pool' : 'Edit pool';
+    $('pool-select-label').textContent = knob ? 'This knob\u2019s pool' : 'Pool to edit';
 
     var sel = $('pool-select');
     sel.textContent = '';
@@ -2193,7 +2206,8 @@
 
     if (knob) {
       var s = state.actionSettings;
-      $('knob-turn').value = s.turn === 'random' || s.turn === 'shuffle' ? s.turn : 'scroll';
+      $('knob-cw').value = turnAction(s, true);
+      $('knob-ccw').value = turnAction(s, false);
       $('knob-press').value = s.press === 'random' || s.press === 'none' ? s.press : 'launch';
       $('knob-touch').value = s.touch === 'random' || s.touch === 'none' ? s.touch : 'launch';
     } else {
@@ -2240,8 +2254,17 @@
       pool.sort = e.target.value;
       savePools();
     });
-    ['turn', 'press', 'touch'].forEach(function (k) {
-      $('knob-' + k).addEventListener('change', function (e) { state.actionSettings[k] = e.target.value; saveActionSettings(); });
+    ['cw', 'ccw', 'press', 'touch'].forEach(function (k) {
+      $('knob-' + k).addEventListener('change', function (e) {
+        // Turning settings from before the two directions were separate: write both out.
+        if (k === 'cw' || k === 'ccw') {
+          state.actionSettings.cw = turnAction(state.actionSettings, true);
+          state.actionSettings.ccw = turnAction(state.actionSettings, false);
+          delete state.actionSettings.turn;
+        }
+        state.actionSettings[k] = e.target.value;
+        saveActionSettings();
+      });
     });
     // Drag to reorder (in "Your order")
     var ol = $('pool-items');
@@ -2384,6 +2407,26 @@
     });
     $('friends-price').addEventListener('change', function (e) { state.actionSettings.showPrice = e.target.checked; saveActionSettings(); });
     $('friends-idle').addEventListener('change', function (e) { state.actionSettings.keepLast = e.target.value === 'keep'; saveActionSettings(); });
+  }
+
+  // ------------------------------------------------------- store region
+
+  /** Says which currency Steam's store gives prices in when "Your region" is chosen. */
+  function requestStoreRegion() {
+    var line = $('price-region');
+    if (state.global.priceCountry) {
+      line.textContent = 'Prices are shown for: ' + $('opt-price-country').selectedOptions[0].textContent + '.';
+      return;
+    }
+    line.textContent = 'Checking which region Steam detects\u2026';
+    toPlugin({ cmd: 'storeRegion', requestId: ++state.reqId });
+  }
+
+  function onStoreRegion(p) {
+    if (state.global.priceCountry) return;
+    $('price-region').textContent = p.currency
+      ? 'Steam currently detects your region from your connection and gives prices in ' + p.currency + '. If that\u2019s not your currency, pick a country above.'
+      : 'Couldn\u2019t check which region Steam detects right now' + (p.error ? ' (' + p.error + ')' : '') + '.';
   }
 
   // ------------------------------------------------------- icons folder
@@ -2564,11 +2607,12 @@
       if (state.mode === 'friends') { state.friends.error = null; setTimeout(function () { requestFriends(true); requestSlot(false); }, 300); }
     });
     $('opt-store-open').addEventListener('change', function (e) { state.global.storeOpen = e.target.value; saveGlobal(); });
-    $('opt-price-country').addEventListener('change', function (e) { state.global.priceCountry = e.target.value; saveGlobal(); });
+    $('opt-price-country').addEventListener('change', function (e) { state.global.priceCountry = e.target.value; saveGlobal(); requestStoreRegion(); });
     $('folder-move').addEventListener('click', function () { finishFolder(true); });
     $('folder-leave').addEventListener('click', function () { finishFolder(false); });
     $('folder-cancel').addEventListener('click', cancelFolder);
     $('settings').addEventListener('toggle', function () {
+      if ($('settings').open) requestStoreRegion();
       if (!$('settings').open || state.folder.pending) return;
       var id = ++state.folder.reqId;
       state.folder.pending = { path: state.global.iconFolder, id: id };

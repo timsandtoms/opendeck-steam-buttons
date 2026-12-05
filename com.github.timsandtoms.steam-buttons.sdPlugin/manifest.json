@@ -78,7 +78,7 @@
       "PropertyInspectorPath": "ui/launch.html",
       "Controllers": ["Encoder"],
       "Encoder": {
-        "layout": "$X1",
+        "layout": "layouts/pool.json",
         "Icon": "imgs/pool-knob",
         "TriggerDescription": { "Rotate": "Browse the pool", "Push": "Launch / pick at random", "Touch": "Launch / pick at random" }
       },
@@ -99,7 +99,7 @@
       "PropertyInspectorPath": "ui/launch.html",
       "Controllers": ["Keypad", "Encoder"],
       "Encoder": {
-        "layout": "$X1",
+        "layout": "layouts/pool.json",
         "Icon": "imgs/pool-display",
         "TriggerDescription": { "Push": "Launch the pick", "Touch": "Launch the pick" }
       },

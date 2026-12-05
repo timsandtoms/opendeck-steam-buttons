@@ -90,7 +90,9 @@ class FriendsTracker {
     const key = this.apiKey();
     const me = await this.steamId();
     if (!me) { const e = new Error('Your Steam account wasn’t found on this computer.'); e.code = 'no_user'; throw e; }
-    if (force || !this.friendsCache || this.now() - this.friendsCache.at > FRIENDS_TTL) {
+    // A forced refresh (the panel's Refresh) still reuses a list fetched in the last 30 seconds.
+    const age = this.friendsCache ? this.now() - this.friendsCache.at : Infinity;
+    if (age > FRIENDS_TTL || (force && age > 30000)) {
       this.friendsCache = { at: this.now(), ids: await this.web.friendIds(key, me) };
     }
     const got = await this.web.summaries(key, this.friendsCache.ids);
