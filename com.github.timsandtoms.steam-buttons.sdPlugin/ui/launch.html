@@ -72,6 +72,63 @@
     </select>
   </section>
 
+  <!-- Pool Knob / Pool Display: pools of games to pick from -->
+  <section class="block only-pool" id="pool-panel">
+    <span class="label" id="pool-now-label">Picked now</span>
+    <div id="slot-host-pool" class="slot-host"></div>
+
+    <div class="only-display">
+      <span class="label">Show the latest pick from</span>
+      <div id="display-pools" class="pool-checks"></div>
+      <p class="hint">With several pools ticked (or none, for all of them), the display shows whichever pool&#8217;s pick changed
+        last. Pressing the display launches what it shows.</p>
+    </div>
+
+    <label for="pool-select" id="pool-select-label">Pool</label>
+    <div class="row tight pool-row">
+      <select id="pool-select"></select>
+      <button type="button" id="pool-new" class="btn">New pool</button>
+      <button type="button" id="pool-delete" class="btn">Delete</button>
+    </div>
+    <div id="pool-editor">
+      <div class="row tight pool-row">
+        <input id="pool-name" type="text" autocomplete="off" spellcheck="false" aria-label="Pool name" placeholder="Pool name">
+        <select id="pool-sort" aria-label="Order">
+          <option value="manual">Your order</option>
+          <option value="name">A&ndash;Z</option>
+          <option value="recent">Recently played first</option>
+        </select>
+      </div>
+      <ol id="pool-items" class="pool-items" aria-label="Games in this pool"></ol>
+      <p id="pool-items-hint" class="hint"></p>
+    </div>
+    <p class="hint">Add games with the search box below. Pools are kept in the plugin&#8217;s settings, so removing a knob or
+      display doesn&#8217;t delete its pool, and any number of knobs and displays can use the same pool.</p>
+
+    <div class="only-knob">
+      <label for="knob-turn">Turning the knob</label>
+      <select id="knob-turn">
+        <option value="scroll">Steps through the pool in order</option>
+        <option value="random">Picks at random (turning back returns to earlier picks)</option>
+        <option value="shuffle">Picks at random either way</option>
+      </select>
+      <label for="knob-press">Pressing the knob</label>
+      <select id="knob-press">
+        <option value="launch">Launches the pick</option>
+        <option value="random">Picks at random</option>
+        <option value="none">Does nothing</option>
+      </select>
+      <label for="knob-touch">Tapping its screen (where there is one)</label>
+      <select id="knob-touch">
+        <option value="launch">Launches the pick</option>
+        <option value="random">Picks at random</option>
+        <option value="none">Does nothing</option>
+      </select>
+      <p class="hint">On a device whose knobs have their own screen, the knob shows its pick there. Otherwise put a
+        Pool Display on any key with a screen to see it, and launch from there.</p>
+    </div>
+  </section>
+
   <!-- shown on Launch Recent and Launch Friends buttons while their panel is open -->
   <p class="hint note-box" id="slot-held" hidden>While this panel is open the button stays on what it shows now, so you can
     edit its icon. It catches up once you open a different button or close the panel.</p>
@@ -96,7 +153,7 @@
   </section>
 
   <!-- 2. Game / program picker -->
-  <section class="block picker only-launch" id="picker">
+  <section class="block picker only-picker" id="picker">
     <label for="search" id="picker-label">Game or program</label>
 
     <div class="current" id="current">

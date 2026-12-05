@@ -47,6 +47,7 @@
     steamApiKey: '',          // the person's own Steam Web API key (Launch Friends)
     storeOpen: 'steam',       // where store pages open: 'steam' or 'browser'
     priceCountry: '',         // '' = Steam picks the region
+    pools: [],                // [{ id, name, sort: 'manual'|'name'|'recent', items: [{ key, kind, id, name }] }]
     cdn: true,
     sgdbKey: '',              // the person's own SteamGridDB API key
     sgdbHumor: false,
@@ -61,8 +62,11 @@
   var ACTION_MODES = {
     'com.github.timsandtoms.steam-buttons.launch': 'launch',
     'com.github.timsandtoms.steam-buttons.recent': 'recent',
-    'com.github.timsandtoms.steam-buttons.friends': 'friends'
+    'com.github.timsandtoms.steam-buttons.friends': 'friends',
+    'com.github.timsandtoms.steam-buttons.pool-knob': 'pool-knob',
+    'com.github.timsandtoms.steam-buttons.pool-display': 'pool-display'
   };
+  var MAX_POOL_ITEMS = 500;
   var STATE_NAMES = ['Offline', 'Online', 'Busy', 'Away', 'Snooze', 'Online', 'Online'];
 
   var state = {
@@ -72,6 +76,7 @@
     actionSettings: {},     // dynamic buttons: the button's own settings (which slot, show name, ...)
     slot: { game: null, items: [], held: false, steamFound: true, loaded: false, reqId: 0, extra: {} },
     friends: { list: [], loaded: false, reqId: 0, error: null },
+    pool: { editing: '', deleteArmed: false, drag: -1 },
     storedWait: {}, folder: { reqId: 0, pending: null },
     global: clone(DEFAULT_GLOBAL),
     libGames: [], games: [], meta: null, base: '', httpOk: null,
@@ -174,6 +179,7 @@
     if (typeof g.steamPath === 'string') out.steamPath = g.steamPath;
     if (typeof g.iconFolder === 'string') out.iconFolder = g.iconFolder.trim();
     if (typeof g.steamApiKey === 'string') out.steamApiKey = g.steamApiKey.trim().slice(0, 64);
+    if (Array.isArray(g.pools)) out.pools = cleanPools(g.pools);
     if (g.storeOpen === 'browser') out.storeOpen = 'browser';
     if (typeof g.priceCountry === 'string' && /^([A-Z]{2})?$/.test(g.priceCountry)) out.priceCountry = g.priceCountry;
     if (typeof g.cdn === 'boolean') out.cdn = g.cdn;
@@ -269,8 +275,10 @@
     rebuildGames();
     if (state.mode !== 'launch') {
       // The game box (and the "holding still" note) sit in the action's own panel.
-      $('slot-host-' + state.mode).appendChild($('current'));
-      $('slot-host-' + state.mode).appendChild($('slot-held'));
+      var host = $(state.mode.indexOf('pool') === 0 ? 'slot-host-pool' : 'slot-host-' + state.mode);
+      host.appendChild($('current'));
+      host.appendChild($('slot-held'));
+      if (state.mode.indexOf('pool') === 0) $('picker-label').textContent = 'Add games or programs to the pool';
     }
     bind();
     renderAll();
@@ -745,11 +753,18 @@
 
     var shown = built.rows.slice(0, MAX_ROWS);
     var selKey = state.settings.selected && state.settings.selected.key;
+    var inPool = {};
+    if (state.mode.indexOf('pool') === 0) {
+      var ep = editingPool();
+      (ep ? ep.items : []).forEach(function (it) { inPool[it.key] = true; });
+      selKey = null;
+    }
     shown.forEach(function (g, i) {
       var li = el('li', (g.installed ? '' : 'dim') + (g.candidate ? ' candidate' : ''));
       li.id = 'opt-' + i;
       li.setAttribute('role', 'option');
-      li.setAttribute('aria-selected', String(g.key === selKey));
+      li.setAttribute('aria-selected', String(g.key === selKey || !!inPool[g.key]));
+      if (inPool[g.key]) li.title = 'In this pool. Click to take it out.';
       li.dataset.index = String(i);
       li.dataset.key = g.key;
 
@@ -774,7 +789,7 @@
         text.appendChild(t);
       }
       li.appendChild(text);
-      li.title = g.name;
+      if (!inPool[g.key]) li.title = g.name;
       list.appendChild(li);
       if (observer) observer.observe(li); else loadThumb(li);
     });
@@ -1816,6 +1831,7 @@
   // ------------------------------------------------------------- choose
 
   function choose(game) {
+    if (state.mode.indexOf('pool') === 0) { togglePoolItem(game); return; }
     closeList();
     if (game.custom) {
       rememberCustom(game);
@@ -1919,6 +1935,10 @@
   }
 
   function slotSubtitle(g) {
+    if (state.mode.indexOf('pool') === 0) {
+      var pool = state.mode === 'pool-knob' ? currentPool() : null;
+      return (pool ? 'From ' + pool.name + '. ' : '') + 'The icon you set here is saved for this game.';
+    }
     if (state.mode === 'friends') {
       var x = state.slot.extra || {};
       var who = x.who ? 'Started by ' + x.who.name + (x.who.since ? ' ' + ago(x.who.since / 1000) : '') + '. ' : 'The last game a friend played. ';
@@ -1931,6 +1951,8 @@
 
   function slotEmptyText() {
     if (!state.slot.loaded) return '';
+    if (state.mode === 'pool-knob') return currentPool() ? 'This pool is empty: add games below.' : 'Choose or create a pool below.';
+    if (state.mode === 'pool-display') return state.global.pools.length ? 'Nothing picked yet in these pools.' : 'Create a pool below (or on a Pool Knob).';
     if (state.mode === 'friends') {
       var x = state.slot.extra || {};
       if (!x.hasKey) return 'Add your Steam Web API key below to follow friends.';
@@ -1961,6 +1983,7 @@
 
   function renderSlot() {
     if (state.mode === 'friends') { renderFriendsPanel(); return; }
+    if (state.mode.indexOf('pool') === 0) { renderPoolPanel(); return; }
     if (state.mode !== 'recent') return;
     var input = $('rank');
     if (document.activeElement !== input) input.value = String(rank());
@@ -1994,11 +2017,262 @@
 
   function bindSlot() {
     if (state.mode === 'friends') { bindFriends(); return; }
+    if (state.mode.indexOf('pool') === 0) { bindPools(); return; }
     if (state.mode !== 'recent') return;
     var input = $('rank');
     input.addEventListener('change', function () { setRank(input.value); input.value = String(rank()); });
     $('show-name').addEventListener('change', function (e) { state.actionSettings.showName = e.target.checked; saveActionSettings(); });
     $('slot-refresh').addEventListener('click', function () { requestSlot(true); });
+  }
+
+  // ------------------------------------------------------------- pools
+
+  function cleanPools(list) {
+    var seen = {};
+    return list.filter(function (p) {
+      var ok = p && typeof p.id === 'string' && /^[a-z0-9]{1,24}$/i.test(p.id) && !seen[p.id];
+      if (ok) seen[p.id] = true;
+      return ok;
+    }).slice(0, 100).map(function (p) {
+      var keys = {};
+      return {
+        id: p.id, name: String(p.name || 'Pool').slice(0, 60),
+        sort: p.sort === 'name' || p.sort === 'recent' ? p.sort : 'manual',
+        items: (Array.isArray(p.items) ? p.items : []).filter(function (g) {
+          var ok = g && /^[scn]\d{1,10}$/.test(String(g.key)) && !keys[g.key];
+          if (ok) keys[g.key] = true;
+          return ok;
+        }).slice(0, MAX_POOL_ITEMS).map(function (g) {
+          return { key: String(g.key), kind: g.kind === 'nonsteam' ? 'nonsteam' : 'steam', id: String(g.id || String(g.key).slice(1)), name: String(g.name || '') };
+        })
+      };
+    });
+  }
+
+  function poolById(id) { return state.global.pools.filter(function (p) { return p.id === id; })[0] || null; }
+  /** The knob's own pool. */
+  function currentPool() { return poolById(state.actionSettings.pool); }
+  /** The pool the editor shows: the knob's pool, or the one picked in a display's "Edit pool". */
+  function editingPool() {
+    if (state.mode === 'pool-knob') return currentPool();
+    return poolById(state.pool.editing) || state.global.pools[0] || null;
+  }
+
+  function savePools() {
+    saveGlobal();
+    renderPoolPanel();
+    if (state.open) renderList();
+  }
+
+  function newPool() {
+    var n = state.global.pools.length + 1;
+    var names = state.global.pools.map(function (p) { return p.name; });
+    while (names.indexOf('Pool ' + n) !== -1) n++;
+    var pool = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name: 'Pool ' + n, sort: 'manual', items: [] };
+    state.global.pools.push(pool);
+    if (state.mode === 'pool-knob') { state.actionSettings.pool = pool.id; saveActionSettings(); }
+    else state.pool.editing = pool.id;
+    savePools();
+    var name = $('pool-name');
+    name.focus();
+    name.select();
+  }
+
+  function deletePool() {
+    var pool = editingPool();
+    if (!pool) return;
+    if (!state.pool.deleteArmed) {
+      state.pool.deleteArmed = true;
+      $('pool-delete').textContent = 'Delete “' + pool.name + '”?';
+      setTimeout(function () { state.pool.deleteArmed = false; renderPoolPanel(); }, 4000);
+      return;
+    }
+    state.pool.deleteArmed = false;
+    state.global.pools = state.global.pools.filter(function (p) { return p.id !== pool.id; });
+    if (state.mode === 'pool-knob') { delete state.actionSettings.pool; saveActionSettings(); }
+    else {
+      state.pool.editing = '';
+      var ids = (state.actionSettings.pools || []).filter(function (id) { return id !== pool.id; });
+      if (ids.length !== (state.actionSettings.pools || []).length) { state.actionSettings.pools = ids; saveActionSettings(); }
+    }
+    savePools();
+  }
+
+  function togglePoolItem(game) {
+    var pool = editingPool();
+    if (!pool) {
+      newPool();
+      pool = editingPool();
+    }
+    if (game.custom) rememberCustom(game);
+    var i = -1;
+    pool.items.forEach(function (it, n) { if (it.key === game.key) i = n; });
+    if (i !== -1) pool.items.splice(i, 1);
+    else if (pool.items.length < MAX_POOL_ITEMS) pool.items.push({ key: game.key, kind: game.kind, id: String(game.id), name: game.name });
+    savePools();
+  }
+
+  function moveItem(from, to) {
+    var pool = editingPool();
+    if (!pool || from === to || from < 0 || to < 0 || from >= pool.items.length || to > pool.items.length) return;
+    var it = pool.items.splice(from, 1)[0];
+    pool.items.splice(to > from ? to - 1 : to, 0, it);
+    savePools();
+  }
+
+  function poolThumb(img, key) {
+    img.onload = function () { img.style.visibility = ''; };
+    img.style.visibility = 'hidden';
+    if (state.base && state.httpOk !== false) {
+      img.onerror = function () { requestImage(key, 'thumb').then(function (u) { if (u) img.src = u; }); };
+      img.src = state.base + '/img/' + encodeURIComponent(key) + '/thumb';
+    } else requestImage(key, 'thumb').then(function (u) { if (u) img.src = u; });
+  }
+
+  function renderPoolPanel() {
+    if (state.mode.indexOf('pool') !== 0) return;
+    var pools = state.global.pools;
+    var knob = state.mode === 'pool-knob';
+    var pool = editingPool();
+    $('pool-select-label').textContent = knob ? 'Pool' : 'Edit pool';
+
+    var sel = $('pool-select');
+    sel.textContent = '';
+    if (knob && !pool) {
+      var none = el('option', '', pools.length ? 'Choose a pool…' : 'No pools yet: create one');
+      none.value = '';
+      sel.appendChild(none);
+    }
+    pools.forEach(function (p) {
+      var o = el('option', '', p.name + ' (' + p.items.length + ')');
+      o.value = p.id;
+      sel.appendChild(o);
+    });
+    sel.value = pool ? pool.id : '';
+    sel.disabled = !pools.length;
+    $('pool-delete').disabled = !pool;
+    if (!state.pool.deleteArmed) $('pool-delete').textContent = 'Delete';
+
+    $('pool-editor').hidden = !pool;
+    if (pool) {
+      if (document.activeElement !== $('pool-name')) $('pool-name').value = pool.name;
+      $('pool-sort').value = pool.sort;
+      var manual = pool.sort === 'manual';
+      var curKey = state.slot.game ? state.slot.game.key : '';
+      var ol = $('pool-items');
+      ol.textContent = '';
+      pool.items.forEach(function (it, i) {
+        var li = el('li', it.key === curKey ? 'current' : '');
+        li.dataset.index = String(i);
+        if (manual) li.draggable = true;
+        var img = el('img');
+        img.alt = '';
+        poolThumb(img, it.key);
+        li.appendChild(img);
+        li.appendChild(el('span', 'pname', it.name || it.key));
+        if (manual) {
+          var up = el('button', 'icon-btn', '↑');
+          up.type = 'button'; up.disabled = i === 0; up.setAttribute('aria-label', 'Move ' + it.name + ' up');
+          up.addEventListener('click', function () { moveItem(i, i - 1); });
+          var down = el('button', 'icon-btn', '↓');
+          down.type = 'button'; down.disabled = i === pool.items.length - 1; down.setAttribute('aria-label', 'Move ' + it.name + ' down');
+          down.addEventListener('click', function () { moveItem(i, i + 2); });
+          li.appendChild(up);
+          li.appendChild(down);
+        }
+        var del = el('button', 'icon-btn', '×');
+        del.type = 'button';
+        del.setAttribute('aria-label', 'Take ' + it.name + ' out of the pool');
+        del.addEventListener('click', function () { pool.items.splice(i, 1); savePools(); });
+        li.appendChild(del);
+        ol.appendChild(li);
+      });
+      $('pool-items-hint').textContent = !pool.items.length ? 'No games yet.' :
+        pool.items.length + ' game' + (pool.items.length === 1 ? '' : 's') + '.' + (manual ? ' Drag them, or use the arrows, to change the order.' : ' Switch to “Your order” to arrange them by hand.');
+    }
+
+    if (knob) {
+      var s = state.actionSettings;
+      $('knob-turn').value = s.turn === 'random' || s.turn === 'shuffle' ? s.turn : 'scroll';
+      $('knob-press').value = s.press === 'random' || s.press === 'none' ? s.press : 'launch';
+      $('knob-touch').value = s.touch === 'random' || s.touch === 'none' ? s.touch : 'launch';
+    } else {
+      var box = $('display-pools');
+      box.textContent = '';
+      var chosen = Array.isArray(state.actionSettings.pools) ? state.actionSettings.pools : [];
+      pools.forEach(function (p) {
+        var lab = el('label');
+        var cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = chosen.indexOf(p.id) !== -1;
+        cb.addEventListener('change', function () {
+          var ids = (state.actionSettings.pools || []).filter(function (id) { return id !== p.id && poolById(id); });
+          if (cb.checked) ids.push(p.id);
+          state.actionSettings.pools = ids;
+          saveActionSettings();
+        });
+        lab.appendChild(cb);
+        lab.appendChild(document.createTextNode(p.name));
+        box.appendChild(lab);
+      });
+      if (!pools.length) box.appendChild(el('span', 'hint', 'No pools yet.'));
+    }
+  }
+
+  function bindPools() {
+    $('pool-select').addEventListener('change', function (e) {
+      if (state.mode === 'pool-knob') { state.actionSettings.pool = e.target.value; saveActionSettings(); }
+      else state.pool.editing = e.target.value;
+      renderPoolPanel();
+      if (state.open) renderList();
+    });
+    $('pool-new').addEventListener('click', newPool);
+    $('pool-delete').addEventListener('click', deletePool);
+    $('pool-name').addEventListener('change', function (e) {
+      var pool = editingPool();
+      if (!pool) return;
+      pool.name = e.target.value.trim().slice(0, 60) || pool.name;
+      savePools();
+    });
+    $('pool-sort').addEventListener('change', function (e) {
+      var pool = editingPool();
+      if (!pool) return;
+      pool.sort = e.target.value;
+      savePools();
+    });
+    ['turn', 'press', 'touch'].forEach(function (k) {
+      $('knob-' + k).addEventListener('change', function (e) { state.actionSettings[k] = e.target.value; saveActionSettings(); });
+    });
+    // Drag to reorder (in "Your order")
+    var ol = $('pool-items');
+    ol.addEventListener('dragstart', function (e) {
+      var li = e.target.closest && e.target.closest('li');
+      if (!li) return;
+      state.pool.drag = Number(li.dataset.index);
+      li.classList.add('dragging');
+      try { e.dataTransfer.setData('text/plain', li.dataset.index); e.dataTransfer.effectAllowed = 'move'; } catch (err) { /* ignore */ }
+    });
+    ol.addEventListener('dragover', function (e) {
+      if (state.pool.drag < 0) return;
+      e.preventDefault();
+      Array.prototype.forEach.call(ol.children, function (x) { x.classList.remove('drop-before'); });
+      var li = e.target.closest && e.target.closest('li');
+      if (li) li.classList.add('drop-before');
+    });
+    ol.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var li = e.target.closest && e.target.closest('li');
+      var from = state.pool.drag;
+      state.pool.drag = -1;
+      var pool = editingPool();
+      if (!pool) return;
+      var to = li ? Number(li.dataset.index) : pool.items.length;
+      moveItem(from, to);
+    });
+    ol.addEventListener('dragend', function () {
+      state.pool.drag = -1;
+      Array.prototype.forEach.call(ol.children, function (x) { x.classList.remove('dragging', 'drop-before'); });
+    });
   }
 
   // ----------------------------------------------------- Launch Friends

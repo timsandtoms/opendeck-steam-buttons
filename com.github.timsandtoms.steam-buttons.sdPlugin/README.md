@@ -82,6 +82,15 @@ It needs your own **Steam Web API key** (free at [steamcommunity.com/dev/apikey]
 
 Friends playing non-Steam games are ignored, unless you have a game or shortcut with the same name. Settings → **Store pages open in** chooses Steam or your web browser. While the key's panel is open the key holds still, as Launch Recent does.
 
+## Pools: Pool Knob and Pool Display
+
+A **pool** is a named list of games, such as *Multiplayer* or *Singleplayer*. Each pool has a current pick that knobs move and displays show.
+
+* **Pool Knob** goes on a knob (dial). Turning it moves through its pool: in order, at random (turning back returns to earlier picks), or at random either way. Pressing it launches the pick, picks at random, or does nothing; tapping its screen (on devices where knobs have one, like the Stream Deck +) does the same, separately configurable. If the knob has a screen strip, it shows the pick and its name there.
+* **Pool Display** goes on any key with a screen (or a screen-strip slot). It shows the latest pick from the pools you tick (none ticked = all pools), whichever pool changed last, and pressing it launches that game. So knobs on one device (for example an Ajazz AKP03E) can drive a display on another (an AKP153E), and several knobs, one per pool, can share one display.
+
+Pools are created, renamed, deleted and filled from either action's panel: **New pool**, the name box, and the search box (click a game to add it; click it again to take it out). Order them by hand (drag, or the arrows), A–Z, or recently played first. Pools are kept in the plugin's settings, so removing a knob or display doesn't delete its pool; picks are kept in `pool-state.json` in the plugin's data folder so they survive restarts. The icon editor in these panels edits the current pick's icon, saved for that game as usual.
+
 ## Saved icons
 
 An icon that differs from the default (another built-in style, a custom crop, SteamGridDB art) is saved for its game, and used whenever that game is put on a key by any action. Changing it on one key changes it on every key showing that game; choosing the default style deletes the saved icon, and those keys go back to the default.

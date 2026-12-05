@@ -15,11 +15,16 @@ const { RecentTracker } = require('./lib/recent.js');
 const { makeKeyIcon, addBadge } = require('./lib/keyicon.js');
 const { SteamWeb } = require('./lib/steamweb.js');
 const { FriendsTracker, statusRank } = require('./lib/friends.js');
+const { readPools, PoolPicks } = require('./lib/pools.js');
+const { readLastPlayed } = require('./lib/steam.js');
+const path = require('path');
 const { IconStore, iconId, defaultIconDir } = require('./lib/iconstore.js');
 
 const LAUNCH_ACTION = 'com.github.timsandtoms.steam-buttons.launch';
 const RECENT_ACTION = 'com.github.timsandtoms.steam-buttons.recent';
 const FRIENDS_ACTION = 'com.github.timsandtoms.steam-buttons.friends';
+const POOL_KNOB = 'com.github.timsandtoms.steam-buttons.pool-knob';
+const POOL_DISPLAY = 'com.github.timsandtoms.steam-buttons.pool-display';
 const RECENT_MAX = 50;
 const BUILT_IN_STYLES = ['cover', 'fit', 'icon'];
 
@@ -369,8 +374,110 @@ const PROVIDERS = {
     beforeKeyDown: async () => {},
     activate: () => { updateFriendWatch(); friends.start(Number(process.env.STEAMBUTTONS_FRIENDS_POLL_MS) || 30000); refreshOwned(); },
     deactivate: () => { if (!dynamicContexts(FRIENDS_ACTION).length && !friendPanelOpen()) friends.stop(); }
+  },
+  [POOL_KNOB]: {
+    entry: (context, c) => { const pool = poolOf(c); return pool ? poolGame(picks.current(pool, lastPlayed())) : null; },
+    title: (c, game) => (c.controller === 'Encoder' ? (game ? game.name : (poolOf(c) ? poolOf(c).name : 'No pool')) : null),
+    launchUrl: (game) => SteamUrl.forGame(game, globalSettings.defaultMethod || 'run'),
+    noHold: true,
+    activate: () => {}, deactivate: () => {}
+  },
+  [POOL_DISPLAY]: {
+    entry: (context, c) => { const pool = displayPool(c); return pool ? poolGame(picks.current(pool, lastPlayed())) : null; },
+    title: (c, game) => (c.controller === 'Encoder' ? (game ? game.name : '') : null),
+    launchUrl: (game) => SteamUrl.forGame(game, globalSettings.defaultMethod || 'run'),
+    noHold: true,
+    activate: () => {}, deactivate: () => {}
   }
 };
+
+// --------------------------------------------------------- game pools
+
+/*
+ * Pool Knob: turning it moves through a pool's games (in order or at random), pressing it
+ * launches (or picks at random), and on a device with a screen strip it shows the pick.
+ * Pool Display: a key (or strip) that shows the latest pick from one or more pools, and
+ * launches it when pressed. Pools are kept in the global settings (lib/pools.js).
+ */
+const picks = new PoolPicks({ file: path.join(path.dirname(defaultIconDir()), 'pool-state.json') });
+
+let playedCache = { at: 0, map: null };
+function lastPlayed() {
+  if (!library.ctx) return null;
+  if (!playedCache.map || Date.now() - playedCache.at > 30000) playedCache = { at: Date.now(), map: readLastPlayed(library.ctx) };
+  return playedCache.map;
+}
+
+function allPools() { return readPools(globalSettings); }
+function poolOf(c) {
+  const id = c && c.settings && c.settings.pool;
+  return allPools().find((p) => p.id === id) || null;
+}
+function displayPools(c) {
+  const ids = c && c.settings && Array.isArray(c.settings.pools) ? c.settings.pools : [];
+  const pools = allPools();
+  return ids.length ? pools.filter((p) => ids.includes(p.id)) : pools;
+}
+/** The display's pool whose pick changed most recently. */
+function displayPool(c) {
+  let best = null;
+  for (const p of displayPools(c)) if (p.items.length && (!best || picks.changedAt(p.id) > picks.changedAt(best.id))) best = p;
+  return best;
+}
+function poolGame(item) {
+  if (!item) return null;
+  const lib = art.library && art.library.byKey.get(item.key);
+  if (lib) return publicGame(lib);
+  if (item.key[0] === 'c') registerCustom(item.key.slice(1), item.name);
+  return { key: item.key, kind: item.kind, id: item.id, name: item.name, installed: false };
+}
+
+/** A pool's pick changed: update every knob and display that shows it. */
+function poolChanged(poolId) {
+  for (const [context, c] of contexts) {
+    const shows = (c.action === POOL_KNOB && c.settings && c.settings.pool === poolId) ||
+      (c.action === POOL_DISPLAY && displayPools(c).some((p) => p.id === poolId));
+    if (!shows) continue;
+    renderDynamic(context);
+    send({ event: 'sendToPropertyInspector', action: c.action, context, payload: { event: 'slotChanged' } });
+  }
+}
+
+async function launchGame(context, game) {
+  const url = game && SteamUrl.normalizeForOpen(SteamUrl.forGame(game, globalSettings.defaultMethod || 'run'));
+  if (!url) { send({ event: 'showAlert', context }); return; }
+  await openUrlForKey(context, url);
+}
+
+const TURN_MODES = ['scroll', 'random', 'shuffle'];
+
+function onDialRotate(msg) {
+  const c = contexts.get(msg.context);
+  if (!c || c.action !== POOL_KNOB) return;
+  const pool = poolOf(c);
+  if (!pool || !pool.items.length) { send({ event: 'showAlert', context: msg.context }); return; }
+  const ticks = Math.max(-20, Math.min(20, Math.round(Number(msg.payload && msg.payload.ticks) || 0)));
+  const mode = TURN_MODES.includes(c.settings.turn) ? c.settings.turn : 'scroll';
+  picks.turn(pool, ticks, mode, lastPlayed());
+  poolChanged(pool.id);
+}
+
+/** Knob press or screen tap: launch the pick, pick at random, or nothing (per the knob's settings). */
+async function onDialPress(msg, which) {
+  const c = contexts.get(msg.context);
+  if (!c) return;
+  const what = (c.settings && c.settings[which]) || 'launch';
+  if (c.action === POOL_DISPLAY || what === 'launch') {
+    await launchGame(msg.context, dynamicGame(msg.context));
+    return;
+  }
+  if (c.action === POOL_KNOB && what === 'random') {
+    const pool = poolOf(c);
+    if (!pool || !pool.items.length) { send({ event: 'showAlert', context: msg.context }); return; }
+    picks.shuffle(pool, lastPlayed());
+    poolChanged(pool.id);
+  }
+}
 
 // ------------------------------------------------------- Launch Friends
 
@@ -610,8 +717,9 @@ async function renderDynamic(context, force) {
     send({ event: 'setImage', context, payload: icon ? { image: icon, target: 0 } : { target: 0 } });
   }
   // The title is only touched when "Show the game's name" is on (or was just turned off),
-  // so a title typed into OpenDeck is left alone otherwise.
-  const title = showName ? (game ? game.name : '') : null;
+  // so a title typed into OpenDeck is left alone otherwise. Knobs' screen strips always get it.
+  const p = PROVIDERS[c.action];
+  const title = p.title ? p.title(c, game) : (showName ? (game ? game.name : '') : null);
   if (title !== null && (force || title !== c.title)) send({ event: 'setTitle', context, payload: { title, target: 0 } });
   else if (title === null && c.title) send({ event: 'setTitle', context, payload: { title: '', target: 0 } });
   c.title = title;
@@ -631,7 +739,7 @@ async function onDynamicKeyDown(msg, provider) {
 /** The inspector of a dynamic key opened: hold the key on its current game. */
 function holdDynamic(context) {
   const c = contexts.get(context);
-  if (!c || !PROVIDERS[c.action]) return;
+  if (!c || !PROVIDERS[c.action] || PROVIDERS[c.action].noHold) return;
   if (!c.panelOpen) {
     c.panelOpen = true;
     c.held = PROVIDERS[c.action].entry(context, c);
@@ -700,6 +808,12 @@ function onGlobalSettings(settings) {
     friends.friendsCache = null;
     friends.ownedCache = null;
     if (friends.timer) { friends.poll(); refreshOwned(); }
+  }
+  if (JSON.stringify(before.pools || null) !== JSON.stringify(globalSettings.pools || null)) {
+    for (const action of [POOL_KNOB, POOL_DISPLAY]) for (const k of dynamicContexts(action)) {
+      renderDynamic(k);
+      send({ event: 'sendToPropertyInspector', action, context: k, payload: { event: 'slotChanged' } });
+    }
   }
   if (String(before.priceCountry || '') !== String(globalSettings.priceCountry || '')) {
     for (const k of dynamicContexts(FRIENDS_ACTION)) renderDynamic(k);
@@ -817,7 +931,10 @@ async function onSendToPlugin(msg) {
 function onWillAppear(msg) {
   const settings = (msg.payload && msg.payload.settings) || {};
   const prev = contexts.get(msg.context);
-  const c = { action: msg.action, settings, appliedIcon: null, visible: true, panelOpen: !!(prev && prev.panelOpen), held: prev && prev.held };
+  const c = {
+    action: msg.action, settings, appliedIcon: null, visible: true, controller: (msg.payload && msg.payload.controller) || 'Keypad',
+    panelOpen: !!(prev && prev.panelOpen), held: prev && prev.held
+  };
   if (c.held === undefined) delete c.held;
   contexts.set(msg.context, c);
   if (PROVIDERS[msg.action]) {
@@ -897,6 +1014,15 @@ function connect() {
         break;
       case 'keyDown':
         onKeyDown(msg);
+        break;
+      case 'dialRotate':
+        onDialRotate(msg);
+        break;
+      case 'dialDown':
+        onDialPress(msg, 'press');
+        break;
+      case 'touchTap':
+        onDialPress(msg, 'touch');
         break;
       case 'propertyInspectorDidAppear':
         // Another key's inspector may not have reported closing: treat it as closed.

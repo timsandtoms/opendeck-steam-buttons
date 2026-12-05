@@ -69,6 +69,48 @@
           "TitleAlignment": "bottom"
         }
       ]
+    },
+    {
+      "Name": "Pool Knob",
+      "UUID": "com.github.timsandtoms.steam-buttons.pool-knob",
+      "Icon": "imgs/pool-knob",
+      "Tooltip": "Turn to browse a pool of games, press to launch (or pick at random).",
+      "PropertyInspectorPath": "ui/launch.html",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$X1",
+        "Icon": "imgs/pool-knob",
+        "TriggerDescription": { "Rotate": "Browse the pool", "Push": "Launch / pick at random", "Touch": "Launch / pick at random" }
+      },
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/pool-knob-key",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Pool Display",
+      "UUID": "com.github.timsandtoms.steam-buttons.pool-display",
+      "Icon": "imgs/pool-display",
+      "Tooltip": "Shows the latest pick from one or more pools; press to launch it.",
+      "PropertyInspectorPath": "ui/launch.html",
+      "Controllers": ["Keypad", "Encoder"],
+      "Encoder": {
+        "layout": "$X1",
+        "Icon": "imgs/pool-display",
+        "TriggerDescription": { "Push": "Launch the pick", "Touch": "Launch the pick" }
+      },
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/pool-display-key",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom"
+        }
+      ]
     }
   ]
 }

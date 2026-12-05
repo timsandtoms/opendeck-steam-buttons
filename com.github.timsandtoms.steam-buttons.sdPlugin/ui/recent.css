@@ -1,7 +1,28 @@
 /* Parts of the panel that only some actions use */
 body:not(.mode-launch) .only-launch { display: none !important; }
-.only-recent, .only-friends { display: none; }
+.only-recent, .only-friends, .only-pool, .only-knob, .only-display { display: none; }
 body.mode-recent .only-recent, body.mode-friends .only-friends { display: block; }
+body.mode-pool-knob .only-pool, body.mode-pool-display .only-pool,
+body.mode-pool-knob .only-knob, body.mode-pool-display .only-display { display: block; }
+body.mode-recent .only-picker, body.mode-friends .only-picker { display: none; }
+.pool-row { margin-bottom: 8px; flex-wrap: nowrap; }
+.pool-row select, .pool-row input { flex: 1 1 auto; min-width: 0; width: auto; }
+.pool-row #pool-sort { flex: 0 0 auto; }
+#pool-name { min-height: 30px; padding: 5px 8px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
+.pool-items { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.pool-items:empty { display: none; }
+.pool-items li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--field); }
+.pool-items li + li { border-top: 1px solid var(--line); }
+.pool-items li.dragging { opacity: .5; }
+.pool-items li.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.pool-items li[draggable="true"] { cursor: grab; }
+.pool-items li.current { box-shadow: inset 3px 0 0 var(--accent); }
+.pool-items img { width: 26px; height: 26px; border-radius: 3px; background: #000; flex: none; object-fit: cover; }
+.pool-items .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-items .icon-btn { width: 26px; height: 26px; min-height: 0; padding: 0; flex: none; }
+.pool-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; }
+.pool-checks label { display: flex; gap: 6px; align-items: center; font-weight: 400; margin: 0; }
+#pool-panel > label:not(.check), #pool-panel .only-knob > label { margin-top: 14px; }
 #slot-held { margin: -8px 0 18px; }
 .friends-head { margin-top: 14px; }
 .friends-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 280px; overflow-y: auto;

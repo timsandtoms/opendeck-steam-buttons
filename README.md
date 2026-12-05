@@ -13,6 +13,7 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 - **Undo / redo** for every icon change.
 - **Launch Recent**: a button that always shows and launches your Nth most recently played game (up to the 50th), like the recent games in Steam's tray menu, and updates by itself.
 - **Launch Friends**: a button that follows the friends you choose and launches whatever one of them just started (or opens its store page, with the price on the icon, if you don't own it). Needs a free Steam Web API key.
+- **Pools of games on knobs**: make pools like "Multiplayer" or "Singleplayer", browse one with a knob (in order or at random), and launch from the knob or from a Pool Display key.
 - **Icons are saved per game**: a custom icon follows its game to every button that shows it, and is kept as a picture in a folder you choose.
 - Works on **Windows, macOS and Linux**, including Flatpak Steam.
 
