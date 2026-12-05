@@ -86,7 +86,7 @@ Steam allows 100,000 Web API requests a day per key. The plugin never makes more
 | --- | --- |
 | **Friends to follow** | Your friend list with their status; ticked friends come first. **Refresh** reloads it. |
 | **Which games** | *Only games installed on this computer*, *Any game I own* (Steam's list of your games, plus what is on this computer), or *Any game*: games you don't own open their store page instead of launching. |
-| **Show the price on games I don't own** | Draws the store price on the icon (*Any game* only). On sale, the sale price is shown in green above the normal price. Settings → **Prices for** picks the country; by default Steam picks a region from your connection, and the line below that setting says which currency it gives, so you can tell whether to change it. |
+| **Show the price on games I don't own** | Appears under **Which games** only when *Any game* is chosen. Draws the store price on the icon. On sale, the sale price is shown in green above the normal price. Settings → **Prices for** picks the country; by default Steam picks a region from your connection, and the line below that setting says which currency it gives, so you can tell whether to change it. |
 | **When nobody is playing** | Show the followed friend who is online (Online before Away before Busy; among equals, whoever came online most recently), or the action's default icon if nobody is; or **keep the last game**. |
 | **Button icon** | The full icon editor, for the game the key shows right now; saved for that game like every other icon. |
 

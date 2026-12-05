@@ -2332,7 +2332,8 @@
     if (f.error && f.error.code === 'bad_key') $('friends-key-msg').textContent = 'Steam rejected that key. Check it and paste it again.';
     $('friends-scope').value = s.scope === 'owned' || s.scope === 'any' ? s.scope : 'installed';
     $('friends-price').checked = !!s.showPrice;
-    $('friends-price').disabled = $('friends-scope').value !== 'any';
+    // Only offered with "Any game": the other choices never show games you don't own.
+    $('friends-price-row').hidden = $('friends-scope').value !== 'any';
     $('friends-idle').value = s.keepLast ? 'keep' : '';
     var chosen = chosenFriends();
     var q = norm($('friends-search').value);
