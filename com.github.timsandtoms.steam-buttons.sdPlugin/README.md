@@ -64,6 +64,24 @@ Only installed games and non-Steam shortcuts are listed. The key launches with t
 
 Play times come from Steam's files: `LastPlayed` in `userdata/<you>/config/localconfig.vdf` and in each `appmanifest_*.acf`, and `LastPlayTime` in `shortcuts.vdf`; the newest wins. Steam doesn't always save these the moment a game starts, so the game Steam reports as running (`RunningAppID` in the Windows registry, or `registry.vdf` on Linux / macOS) and any game launched from one of this plugin's keys count as played right away.
 
+## Launch Friends
+
+Drag **Steam Buttons → Launch Friends** onto a key, tick the friends it should follow, and it shows and launches the game one of them most recently started.
+
+It needs your own **Steam Web API key** (free at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey); no password). Steam doesn't keep friends' status on your computer, so the plugin asks Steam's servers, every 30 seconds while the key is on screen and only about the friends that key follows. The key is stored in OpenDeck's plugin settings and only sent to Steam. Notification settings in Steam make no difference.
+
+**Limitation:** Steam only reports a friend's current game when their profile's game details are visible to your key. Friends whose profile is private or friends-only (marked *hidden* in the list) may never show a game. Steam also doesn't say when a friend started playing, so "most recently started" means the plugin noticed it most recently (within about 30 seconds).
+
+| Control | What it does |
+| --- | --- |
+| **Friends to follow** | Your friend list with their status; ticked friends come first. **Refresh** reloads it. |
+| **Which games** | *Only games installed on this computer*, *Any game I own* (Steam's list of your games, plus what is on this computer), or *Any game*: games you don't own open their store page instead of launching. |
+| **Show the price on games I don't own** | Draws the store price on the icon (*Any game* only). Settings → **Prices for** picks the country; by default Steam uses your region. |
+| **When nobody is playing** | Show the followed friend who is online (Online before Away before Busy; among equals, whoever came online most recently), or the action's default icon if nobody is; or **keep the last game**. |
+| **Button icon** | The full icon editor, for the game the key shows right now; saved for that game like every other icon. |
+
+Friends playing non-Steam games are ignored, unless you have a game or shortcut with the same name. Settings → **Store pages open in** chooses Steam or your web browser. While the key's panel is open the key holds still, as Launch Recent does.
+
 ## Saved icons
 
 An icon that differs from the default (another built-in style, a custom crop, SteamGridDB art) is saved for its game, and used whenever that game is put on a key by any action. Changing it on one key changes it on every key showing that game; choosing the default style deletes the saved icon, and those keys go back to the default.

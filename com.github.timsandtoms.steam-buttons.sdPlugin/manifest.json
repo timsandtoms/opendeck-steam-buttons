@@ -53,6 +53,22 @@
           "TitleAlignment": "bottom"
         }
       ]
+    },
+    {
+      "Name": "Launch Friends",
+      "UUID": "com.github.timsandtoms.steam-buttons.friends",
+      "Icon": "imgs/friends",
+      "Tooltip": "Launch the game your chosen Steam friends most recently started (needs a Steam Web API key).",
+      "PropertyInspectorPath": "ui/launch.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/friends-key",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom"
+        }
+      ]
     }
   ]
 }

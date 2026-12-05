@@ -12,6 +12,7 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 - **Run, launch or show Steam's launch-option picker**, per button.
 - **Undo / redo** for every icon change.
 - **Launch Recent**: a button that always shows and launches your Nth most recently played game (up to the 50th), like the recent games in Steam's tray menu, and updates by itself.
+- **Launch Friends**: a button that follows the friends you choose and launches whatever one of them just started (or opens its store page, with the price on the icon, if you don't own it). Needs a free Steam Web API key.
 - **Icons are saved per game**: a custom icon follows its game to every button that shows it, and is kept as a picture in a folder you choose.
 - Works on **Windows, macOS and Linux**, including Flatpak Steam.
 
@@ -41,7 +42,7 @@ To use SteamGridDB art you need your own free API key: sign in at [steamgriddb.c
 
 ## Privacy
 
-The plugin reads your Steam library from the files on your computer. It only goes online to fetch missing artwork and names from Steam (which can be turned off in Settings) and to fetch SteamGridDB art when you ask for it.
+The plugin reads your Steam library from the files on your computer. It only goes online to fetch missing artwork and names from Steam (which can be turned off in Settings), to fetch SteamGridDB art when you ask for it, and, for Launch Friends keys, to ask Steam what the friends you chose are playing (with your own Steam Web API key) and look up store prices.
 
 ## Troubleshooting
 

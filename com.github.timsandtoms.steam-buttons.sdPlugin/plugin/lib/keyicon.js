@@ -150,4 +150,65 @@ function makeKeyIcon(buf, mime, style) {
   return toJpegDataUrl(resample(img, sx, sy, side, side, S, S), S, S);
 }
 
-module.exports = { makeKeyIcon, decode, SIZE };
+// ------------------------------------------------------------ price badge
+
+let font = null;
+function loadFont() {
+  if (font) return font;
+  const f = require('./pricefont.js');
+  font = { w: f.WIDTH, h: f.HEIGHT, glyphs: f.glyphs, px: require('zlib').inflateSync(Buffer.from(f.atlas, 'base64')) };
+  return font;
+}
+
+/**
+ * Draws a small label (a price) in a dark rounded box along the bottom of a key icon.
+ * @param {string} iconUrl a JPEG or PNG data URL (normally 144 x 144)
+ * @returns {string} a JPEG data URL (the icon unchanged if it can't be read)
+ */
+function addBadge(iconUrl, text) {
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(String(iconUrl || ''));
+  text = String(text || '').trim();
+  if (!m || !text) return iconUrl;
+  const img = decode(Buffer.from(m[2], 'base64'));
+  if (!img) return iconUrl;
+  const f = loadFont();
+  let chars = [...text].filter((ch) => f.glyphs[ch]);
+  const widthOf = (cs) => cs.reduce((n, ch) => n + f.glyphs[ch][1], 0);
+  const maxW = img.w - 16;
+  while (chars.length > 1 && widthOf(chars) > maxW) chars = chars.slice(0, -1);
+  const tw = widthOf(chars);
+  const boxW = Math.min(img.w - 4, tw + 12), boxH = f.h + 6;
+  const bx = Math.round((img.w - boxW) / 2), by = img.h - boxH - 4;
+  const r = 6;
+  const rgb = img.rgb, W = img.w;
+  // box: 80% black, rounded corners
+  for (let y = 0; y < boxH; y++) {
+    for (let x = 0; x < boxW; x++) {
+      const cx = x < r ? r - x : x >= boxW - r ? x - (boxW - r - 1) : 0;
+      const cy = y < r ? r - y : y >= boxH - r ? y - (boxH - r - 1) : 0;
+      if (cx && cy && cx * cx + cy * cy > r * r) continue;
+      const p = ((by + y) * W + bx + x) * 3;
+      rgb[p] *= 0.2; rgb[p + 1] *= 0.2; rgb[p + 2] *= 0.2;
+    }
+  }
+  // text, white
+  let tx = bx + Math.round((boxW - tw) / 2);
+  const ty = by + 3;
+  for (const ch of chars) {
+    const [gx, gw] = f.glyphs[ch];
+    for (let y = 0; y < f.h; y++) {
+      for (let x = 0; x < gw; x++) {
+        const a = f.px[y * f.w + gx + x] / 255;
+        if (!a) continue;
+        const px = tx + x, py = ty + y;
+        if (px < 0 || px >= W || py < 0 || py >= img.h) continue;
+        const p = (py * W + px) * 3;
+        rgb[p] += (255 - rgb[p]) * a; rgb[p + 1] += (255 - rgb[p + 1]) * a; rgb[p + 2] += (255 - rgb[p + 2]) * a;
+      }
+    }
+    tx += gw;
+  }
+  return toJpegDataUrl(rgb, img.w, img.h);
+}
+
+module.exports = { makeKeyIcon, addBadge, decode, SIZE };

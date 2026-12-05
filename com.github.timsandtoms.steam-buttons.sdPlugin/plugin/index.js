@@ -12,11 +12,14 @@ const { ArtService, ImageServer } = require('./lib/images.js');
 const { openSteamUrl } = require('./lib/opener.js');
 const { SteamGridDb } = require('./lib/steamgriddb.js');
 const { RecentTracker } = require('./lib/recent.js');
-const { makeKeyIcon } = require('./lib/keyicon.js');
+const { makeKeyIcon, addBadge } = require('./lib/keyicon.js');
+const { SteamWeb } = require('./lib/steamweb.js');
+const { FriendsTracker, statusRank } = require('./lib/friends.js');
 const { IconStore, iconId, defaultIconDir } = require('./lib/iconstore.js');
 
 const LAUNCH_ACTION = 'com.github.timsandtoms.steam-buttons.launch';
 const RECENT_ACTION = 'com.github.timsandtoms.steam-buttons.recent';
+const FRIENDS_ACTION = 'com.github.timsandtoms.steam-buttons.friends';
 const RECENT_MAX = 50;
 const BUILT_IN_STYLES = ['cover', 'fit', 'icon'];
 
@@ -357,8 +360,201 @@ const PROVIDERS = {
     beforeKeyDown: () => recent.refresh(false),
     activate: () => recent.start(5000),
     deactivate: () => recent.stop()
+  },
+  [FRIENDS_ACTION]: {
+    entry: (context, c) => friendsEntry(context, c),
+    idle: (context, c) => friendsIdle(c),
+    decorate: (context, c, game) => friendsPrice(c, game),
+    open: (context, c, game) => friendsOpen(context, game),
+    beforeKeyDown: async () => {},
+    activate: () => { updateFriendWatch(); friends.start(Number(process.env.STEAMBUTTONS_FRIENDS_POLL_MS) || 30000); refreshOwned(); },
+    deactivate: () => { if (!dynamicContexts(FRIENDS_ACTION).length && !friendPanelOpen()) friends.stop(); }
   }
 };
+
+// ------------------------------------------------------- Launch Friends
+
+/*
+ * Launch Friends keys show and launch the game that one of the chosen friends most recently
+ * started. Friends' status comes from Steam's servers with the person's own Web API key
+ * (lib/steamweb.js), checked every 30 seconds while such a key is on screen.
+ */
+// STEAMBUTTONS_TEST_WEB: a module standing in for Steam's servers (tests only).
+const web = process.env.STEAMBUTTONS_TEST_WEB ? require(process.env.STEAMBUTTONS_TEST_WEB) : new SteamWeb();
+let ownedApps = new Set();
+
+async function mySteamId() {
+  await globalReady;
+  try { await getLibrary(libraryOptions(), false); } catch (e) { return null; }
+  const u = library.data && library.data.meta && library.data.meta.user;
+  return u && /^\d+$/.test(String(u.accountId)) ? String(76561197960265728n + BigInt(u.accountId)) : null;
+}
+
+const friends = new FriendsTracker({
+  web,
+  apiKey: () => String(globalSettings.steamApiKey || '').trim(),
+  steamId: mySteamId,
+  onChange: () => {
+    for (const context of dynamicContexts(FRIENDS_ACTION)) {
+      renderDynamic(context);
+      send({ event: 'sendToPropertyInspector', action: FRIENDS_ACTION, context, payload: { event: 'slotChanged' } });
+    }
+  }
+});
+
+function friendPanelOpen() {
+  return [...contexts.values()].some((c) => c.action === FRIENDS_ACTION && c.panelOpen);
+}
+
+function friendIdsOf(c) {
+  const ids = c && c.settings && c.settings.friends;
+  return Array.isArray(ids) ? ids.filter((id) => /^\d{17}$/.test(String(id))).map(String).slice(0, 100) : [];
+}
+
+/** Tells the tracker which friends any Launch Friends key follows. */
+function updateFriendWatch() {
+  const ids = new Set();
+  for (const c of contexts.values()) if (c.action === FRIENDS_ACTION) friendIdsOf(c).forEach((id) => ids.add(id));
+  friends.watch(ids);
+}
+
+async function refreshOwned() {
+  const before = ownedApps.size;
+  ownedApps = await friends.owned();
+  if (ownedApps.size !== before) friends.onChange();
+}
+
+function normName(s) {
+  return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[\u2122\u00ae\u00a9:'\u2019"\-_.,!?&]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+let nameIndex = { games: null, map: null };
+function libraryByName() {
+  if (nameIndex.games !== library.games) {
+    const map = new Map();
+    for (const g of library.games || []) { const n = normName(g.name); if (n && !map.has(n)) map.set(n, g); }
+    nameIndex = { games: library.games, map };
+  }
+  return nameIndex.map;
+}
+
+/** Turns what a friend is playing into a game record: { game, owned, lib } or null. */
+function friendGame(p) {
+  const appid = Number(p.gameId);
+  if (p.gameId && appid > 0 && appid <= 4294967295) {
+    const lib = art.library && art.library.byKey.get('s' + appid);
+    if (lib) return { game: Object.assign(publicGame(lib), { owned: true }), owned: true, lib };
+    const g = registerCustom(appid, p.gameName);
+    if (g && !g.name) g.name = p.gameName || ('AppID ' + appid);
+    const owned = ownedApps.has(String(appid));
+    return { game: Object.assign(publicGame(g), { owned }), owned, lib: null };
+  }
+  // A non-Steam game: only if this computer has something with the same name.
+  const lib = p.gameName ? libraryByName().get(normName(p.gameName)) : null;
+  return lib ? { game: Object.assign(publicGame(lib), { owned: true }), owned: true, lib } : null;
+}
+
+function friendsScope(c) {
+  const s = c.settings && c.settings.scope;
+  return s === 'owned' || s === 'any' ? s : 'installed';
+}
+
+/** The game the chosen friends most recently started (that fits the key's "which games" choice). */
+function friendsEntry(context, c) {
+  const scope = friendsScope(c);
+  let best = null;
+  for (const id of friendIdsOf(c)) {
+    const p = friends.people.get(id);
+    if (!p || !(p.gameId || p.gameName)) continue;
+    const fg = friendGame(p);
+    if (!fg) continue;
+    if (scope === 'installed' && !(fg.lib && fg.lib.installed)) continue;
+    if (scope === 'owned' && !fg.owned) continue;
+    if (!best || p.gameSince > best.since) best = { game: fg.game, since: p.gameSince, who: p.name };
+  }
+  c.friendWho = best ? { name: best.who, since: best.since } : null;
+  const s = c.settings || {};
+  if (best) {
+    const last = { key: best.game.key, kind: best.game.kind, id: best.game.id, name: best.game.name, owned: !!best.game.owned };
+    if (!s.last || s.last.key !== last.key || s.last.owned !== last.owned) {
+      c.settings = Object.assign({}, s, { last });
+      send({ event: 'setSettings', context, payload: c.settings });
+    }
+    return best.game;
+  }
+  if (s.keepLast && s.last && /^[sc]\d+$|^n\d+$/.test(String(s.last.key))) {
+    const k = String(s.last.key);
+    if (k[0] === 'c') registerCustom(k.slice(1), s.last.name);
+    const lib = art.library && art.library.byKey.get(k);
+    return lib ? Object.assign(publicGame(lib), { owned: true })
+      : Object.assign({ key: k, kind: s.last.kind || 'steam', id: String(s.last.id), name: s.last.name, installed: false }, { owned: !!s.last.owned });
+  }
+  return null;
+}
+
+/** Nobody is playing: show the chosen friend who is online (then away, then busy), most recent first. */
+function friendsIdle(c) {
+  let best = null;
+  for (const id of friendIdsOf(c)) {
+    const p = friends.people.get(id);
+    if (!p || !p.state) continue;
+    const r = statusRank(p.state);
+    if (!best || r < best.r || (r === best.r && p.onlineSince > best.p.onlineSince)) best = { p, r };
+  }
+  c.friendIdle = best ? { name: best.p.name, state: best.p.state } : null;
+  if (!best || !best.p.avatar) return null;
+  const url = best.p.avatar;
+  return { sig: 'friend:' + best.p.id + ':' + url, load: () => avatarIcon(url) };
+}
+
+const avatarIcons = new Map();
+async function avatarIcon(url) {
+  if (avatarIcons.has(url)) return avatarIcons.get(url);
+  const r = await web.avatar(url);
+  const icon = (r && makeKeyIcon(r.data, r.mime, 'cover')) || '';
+  if (avatarIcons.size > 100) avatarIcons.delete(avatarIcons.keys().next().value);
+  if (icon) avatarIcons.set(url, icon);
+  return icon;
+}
+
+/** The store price on not-owned games, if the key asks for it. */
+const prices = new Map(); // "appid|cc" -> { at, text }
+function friendsPrice(c, game) {
+  if (!(c.settings && c.settings.showPrice) || game.owned || game.kind !== 'steam') return null;
+  const cc = String(globalSettings.priceCountry || '').toUpperCase();
+  const pk = game.id + '|' + cc;
+  const known = prices.get(pk);
+  if (!known || Date.now() - known.at > 60 * 60 * 1000) {
+    if (!known || !known.loading) {
+      prices.set(pk, Object.assign({}, known || { text: '' }, { loading: true, at: (known && known.at) || 0 }));
+      web.price(game.id, cc).then((r) => {
+        prices.set(pk, { at: Date.now(), text: r ? r.text : '' });
+      }, () => {
+        prices.set(pk, { at: Date.now() - 50 * 60 * 1000, text: (known && known.text) || '' }); // retry in ~10 minutes
+      }).then(() => { for (const k of dynamicContexts(FRIENDS_ACTION)) renderDynamic(k); });
+    }
+  }
+  const text = (prices.get(pk) || {}).text || '';
+  return text ? { sig: 'price:' + text, apply: (icon) => addBadge(icon, text) } : null;
+}
+
+/** Owned games launch; others open their store page (in Steam, or the browser if chosen). */
+async function friendsOpen(context, game) {
+  if (game.owned || game.kind === 'nonsteam') {
+    const url = SteamUrl.normalizeForOpen(SteamUrl.forGame(game, globalSettings.defaultMethod || 'run'));
+    if (!url) { send({ event: 'showAlert', context }); return; }
+    await openUrlForKey(context, url);
+    return;
+  }
+  if (!/^\d{1,10}$/.test(String(game.id))) { send({ event: 'showAlert', context }); return; }
+  if (globalSettings.storeOpen === 'browser') {
+    send({ event: 'openUrl', payload: { url: 'https://store.steampowered.com/app/' + game.id + '/' } });
+    send({ event: 'showOk', context });
+  } else {
+    await openUrlForKey(context, 'steam://store/' + game.id);
+  }
+}
 
 function dynamicContexts(action) {
   return [...contexts].filter(([, c]) => c.action === action && c.visible).map(([k]) => k);
@@ -379,17 +575,38 @@ function dynamicGame(context) {
   return p.entry(context, c);
 }
 
+/**
+ * What the key should look like now: { key (its game, or ''), sig (changes when the picture
+ * does), load() -> data URL or '' for the action's default image }.
+ */
+function dynamicLook(context, c, game) {
+  const p = PROVIDERS[c.action];
+  if (game) {
+    const deco = p.decorate ? p.decorate(context, c, game) : null;
+    return {
+      key: game.key,
+      sig: 'g:' + game.key + (deco ? '|' + deco.sig : ''),
+      load: async () => {
+        const icon = await gameIcon(game.key);
+        return deco && icon ? deco.apply(icon) : icon;
+      }
+    };
+  }
+  const idle = p.idle ? p.idle(context, c) : null;
+  return idle ? { key: '', sig: idle.sig, load: idle.load } : { key: '', sig: '', load: async () => '' };
+}
+
 /** Puts the key's current game (icon and, if wanted, name) on it. */
 async function renderDynamic(context, force) {
   const c = contexts.get(context);
   if (!c || !PROVIDERS[c.action]) return;
   const game = dynamicGame(context);
-  const want = game ? game.key : '';
+  const look = dynamicLook(context, c, game);
   const showName = !!(c.settings && c.settings.showName);
-  if (force || !c.shown || c.shown.key !== want) {
-    c.shown = { key: want };
-    const icon = game ? await gameIcon(game.key) : '';
-    if (contexts.get(context) !== c || !c.shown || c.shown.key !== want) return; // changed meanwhile
+  if (force || !c.shown || c.shown.sig !== look.sig) {
+    c.shown = { key: look.key, sig: look.sig };
+    const icon = await look.load();
+    if (contexts.get(context) !== c || !c.shown || c.shown.sig !== look.sig) return; // changed meanwhile
     send({ event: 'setImage', context, payload: icon ? { image: icon, target: 0 } : { target: 0 } });
   }
   // The title is only touched when "Show the game's name" is on (or was just turned off),
@@ -404,6 +621,7 @@ async function onDynamicKeyDown(msg, provider) {
   const c = contexts.get(msg.context);
   if (provider.beforeKeyDown) await provider.beforeKeyDown();
   const game = dynamicGame(msg.context);
+  if (game && provider.open) { await provider.open(msg.context, c, game); return; }
   const url = game && SteamUrl.normalizeForOpen(provider.launchUrl(game, c));
   if (!url) { send({ event: 'showAlert', context: msg.context }); return; }
   await openUrlForKey(msg.context, url);
@@ -443,6 +661,15 @@ async function slotState(context) {
     out.items = recent.list.map((e) => ({ key: e.key, name: e.name, t: e.t }));
     out.steamFound = !!library.ctx;
   }
+  if (c && c.action === FRIENDS_ACTION) {
+    out.who = c.friendWho || null;
+    if (!game) { friendsIdle(c); out.idle = c.friendIdle || null; }
+    out.owned = game ? !!game.owned : null;
+    out.friends = friendIdsOf(c).map((id) => friends.people.get(id)).filter(Boolean)
+      .map((p) => ({ id: p.id, name: p.name, state: p.state, gameName: p.gameName, visible: p.visible }));
+    out.error = friends.error;
+    out.hasKey = !!String(globalSettings.steamApiKey || '').trim();
+  }
   return out;
 }
 
@@ -469,6 +696,14 @@ function onGlobalSettings(settings) {
     store.changeDir(iconDir(), false).then(() => { for (const id of storeIdsInUse()) syncGame(id, null); });
   }
   const restyle = (before.iconStyle || 'cover') !== (globalSettings.iconStyle || 'cover');
+  if (String(before.steamApiKey || '') !== String(globalSettings.steamApiKey || '')) {
+    friends.friendsCache = null;
+    friends.ownedCache = null;
+    if (friends.timer) { friends.poll(); refreshOwned(); }
+  }
+  if (String(before.priceCountry || '') !== String(globalSettings.priceCountry || '')) {
+    for (const k of dynamicContexts(FRIENDS_ACTION)) renderDynamic(k);
+  }
   if (String(before.steamPath || '') !== String(globalSettings.steamPath || '')) {
     defaultIcons.clear();
     recent.refresh(true).then(() => { for (const k of dynamicContexts(RECENT_ACTION)) renderDynamic(k, true); });
@@ -544,6 +779,15 @@ async function onSendToPlugin(msg) {
       if (c && c.action === RECENT_ACTION && p.refresh) await recent.refresh(true);
       else if (c && c.action === RECENT_ACTION && !recent.timer) await recent.refresh(false);
       toInspector(msg, Object.assign({ requestId: p.requestId }, await slotState(msg.context)));
+    } else if (p.cmd === 'friendList') {
+      try {
+        const list = await friends.friendList(!!p.refresh);
+        toInspector(msg, { event: 'friendList', requestId: p.requestId, friends: list.map((f) => ({
+          id: f.id, name: f.name, avatar: f.avatar, state: f.state, gameName: f.gameName, visible: f.visible
+        })) });
+      } catch (e) {
+        toInspector(msg, { event: 'friendList', requestId: p.requestId, friends: [], error: { code: e.code || 'error', message: e.message } });
+      }
     } else if (p.cmd === 'saveGameIcon') {
       await saveGameIcon(p);
     } else if (p.cmd === 'iconFolderInfo') {
@@ -577,6 +821,7 @@ function onWillAppear(msg) {
   if (c.held === undefined) delete c.held;
   contexts.set(msg.context, c);
   if (PROVIDERS[msg.action]) {
+    if (msg.action === FRIENDS_ACTION) updateFriendWatch();
     syncProviderPolling(msg.action);
     renderDynamic(msg.context, true);
     return;
@@ -600,6 +845,7 @@ function onDidReceiveSettings(msg) {
   c.settings = (msg.payload && msg.payload.settings) || {};
   contexts.set(msg.context, c);
   if (PROVIDERS[c.action]) {
+    if (c.action === FRIENDS_ACTION) updateFriendWatch();
     // A new slot picked while the panel is open: hold the game now in that slot instead.
     if (c.panelOpen) {
       const now = PROVIDERS[c.action].entry(msg.context, c);
@@ -639,6 +885,7 @@ function connect() {
         const c = contexts.get(msg.context);
         contexts.delete(msg.context);
         if (panelContext === msg.context) panelContext = null;
+        if (c && c.action === FRIENDS_ACTION) updateFriendWatch();
         if (c && PROVIDERS[c.action]) syncProviderPolling(c.action);
         break;
       }

@@ -17,9 +17,7 @@
       <input type="number" id="rank" min="1" max="50" step="1" inputmode="numeric" aria-describedby="rank-hint">
       <span class="hint" id="rank-hint">1 is the most recent; up to 50.</span>
     </div>
-    <div id="slot-current-host"></div>
-    <p class="hint note-box" id="slot-held" hidden>While this panel is open the button stays on this game, so you can edit its icon.
-      It catches up with what you have played once you open a different button or close the panel.</p>
+    <div id="slot-host-recent" class="slot-host"></div>
     <label class="check name-check"><input type="checkbox" id="show-name"> <span>Show the game&#8217;s name as the button title</span></label>
     <div class="row between">
       <span class="label">Your recently played games</span>
@@ -30,6 +28,53 @@
       the list leaves the button on its default icon until you have played that many. Pressing the button uses the default
       launch method (<code id="method-hint">steam://run</code>) from Settings.</p>
   </section>
+
+  <!-- Launch Friends: which friends to follow and what to do with their games -->
+  <section class="block only-friends" id="friends-panel">
+    <span class="label">Now on the button</span>
+    <div id="slot-host-friends" class="slot-host"></div>
+
+    <div id="friends-setup" class="note-box" hidden>
+      <p><strong>Launch Friends needs your Steam Web API key.</strong> Steam doesn&#8217;t keep your friends&#8217; status on
+        your computer, so the plugin asks Steam&#8217;s servers with your own key. No password is needed, and the key is only
+        ever sent to Steam.</p>
+      <div class="row">
+        <input id="friends-key" type="password" class="mono" spellcheck="false" autocomplete="off" placeholder="Paste your Steam Web API key" aria-label="Steam Web API key">
+        <button type="button" id="friends-key-save" class="btn">Save key</button>
+      </div>
+      <p id="friends-key-msg" class="hint" role="status" aria-live="polite"></p>
+      <button type="button" id="friends-key-open" class="link">Get a key at steamcommunity.com/dev/apikey</button>
+    </div>
+
+    <div class="row between friends-head">
+      <label for="friends-search" class="label">Friends to follow</label>
+      <button type="button" id="friends-refresh" class="link">Refresh</button>
+    </div>
+    <input id="friends-search" type="text" autocomplete="off" spellcheck="false" placeholder="Filter your friends">
+    <ul id="friends-list" class="friends-list" aria-label="Your Steam friends"></ul>
+    <p id="friends-status" class="hint" role="status" aria-live="polite"></p>
+    <p class="hint">Steam only shows a friend&#8217;s game when their profile&#8217;s game details are visible to your key.
+      Friends marked <em>hidden</em> have a private or friends-only profile, and may never show a game here.
+      Checked every 30 seconds while the button is on screen; with several friends, the game started most recently wins.</p>
+
+    <label for="friends-scope">Which games</label>
+    <select id="friends-scope">
+      <option value="installed">Only games installed on this computer</option>
+      <option value="owned">Any game I own</option>
+      <option value="any">Any game (ones I don&#8217;t own open their store page)</option>
+    </select>
+    <label class="check name-check"><input type="checkbox" id="friends-price"> <span>Show the price on games I don&#8217;t own</span></label>
+
+    <label for="friends-idle">When nobody is playing</label>
+    <select id="friends-idle">
+      <option value="">Show a friend who is online (Online, then Away, then Busy), else the default icon</option>
+      <option value="keep">Keep the last game</option>
+    </select>
+  </section>
+
+  <!-- shown on Launch Recent and Launch Friends buttons while their panel is open -->
+  <p class="hint note-box" id="slot-held" hidden>While this panel is open the button stays on what it shows now, so you can
+    edit its icon. It catches up once you open a different button or close the panel.</p>
 
   <!-- 1. URL -->
   <section class="block only-launch">
@@ -271,6 +316,31 @@
         </div>
       </div>
       <p id="folder-msg" class="hint" role="status" aria-live="polite"></p>
+    </div>
+
+    <div class="setting">
+      <label for="opt-steam-api-key">Steam Web API key</label>
+      <input id="opt-steam-api-key" type="password" class="mono" spellcheck="false" autocomplete="off" placeholder="Needed for Launch Friends">
+      <p class="hint">From steamcommunity.com/dev/apikey. Stored in OpenDeck's plugin settings on this computer and only sent to Steam.</p>
+    </div>
+    <div class="setting">
+      <label for="opt-store-open">Store pages open in</label>
+      <select id="opt-store-open">
+        <option value="steam">Steam</option>
+        <option value="browser">Your web browser</option>
+      </select>
+    </div>
+    <div class="setting">
+      <label for="opt-price-country">Prices for</label>
+      <select id="opt-price-country">
+        <option value="">Your region (as Steam sees it)</option>
+        <option value="US">United States</option><option value="GB">United Kingdom</option><option value="DE">Euro area</option>
+        <option value="CA">Canada</option><option value="AU">Australia</option><option value="NZ">New Zealand</option>
+        <option value="JP">Japan</option><option value="KR">South Korea</option><option value="CN">China</option>
+        <option value="IN">India</option><option value="BR">Brazil</option><option value="MX">Mexico</option>
+        <option value="PL">Poland</option><option value="NO">Norway</option><option value="CH">Switzerland</option>
+        <option value="TR">Turkey</option><option value="UA">Ukraine</option><option value="ZA">South Africa</option>
+      </select>
     </div>
 
     <label class="check"><input type="checkbox" id="opt-cdn"> <span>Look up missing artwork and names online (Steam’s servers)</span></label>

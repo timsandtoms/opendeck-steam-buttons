@@ -1,7 +1,22 @@
 /* Parts of the panel that only some actions use */
 body:not(.mode-launch) .only-launch { display: none !important; }
-.only-recent { display: none; }
-body.mode-recent .only-recent { display: block; }
+.only-recent, .only-friends { display: none; }
+body.mode-recent .only-recent, body.mode-friends .only-friends { display: block; }
+#slot-held { margin: -8px 0 18px; }
+.friends-head { margin-top: 14px; }
+.friends-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 280px; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.friends-list:empty { display: none; }
+.friends-list li + li { border-top: 1px solid var(--line); }
+.friends-list label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 5px 8px; font-weight: 400; cursor: pointer; background: var(--field); }
+.friends-list label:hover { background: var(--panel); }
+.friends-list img { width: 26px; height: 26px; border-radius: 3px; flex: none; background: #000; }
+.friends-list .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friends-list .fstate { flex: none; font-size: 12px; color: var(--muted); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friends-list .fstate.playing { color: #9fdc6c; }
+.friends-list .fstate.online { color: var(--accent); }
+#friends-panel select { margin-bottom: 4px; }
+#friends-panel > label:not(.check) { margin-top: 14px; }
 .note-box { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
 .note-box p { margin: 0 0 8px; }
 .rank-row input { width: 5.5em; min-height: 30px; padding: 5px 8px; color: var(--text); background: var(--field);

@@ -44,6 +44,9 @@
     iconStyle: 'cover',
     steamPath: '',
     iconFolder: '',           // '' = the default folder for plugin data
+    steamApiKey: '',          // the person's own Steam Web API key (Launch Friends)
+    storeOpen: 'steam',       // where store pages open: 'steam' or 'browser'
+    priceCountry: '',         // '' = Steam picks the region
     cdn: true,
     sgdbKey: '',              // the person's own SteamGridDB API key
     sgdbHumor: false,
@@ -57,15 +60,18 @@
   var RECENT_MAX = 50;
   var ACTION_MODES = {
     'com.github.timsandtoms.steam-buttons.launch': 'launch',
-    'com.github.timsandtoms.steam-buttons.recent': 'recent'
+    'com.github.timsandtoms.steam-buttons.recent': 'recent',
+    'com.github.timsandtoms.steam-buttons.friends': 'friends'
   };
+  var STATE_NAMES = ['Offline', 'Online', 'Busy', 'Away', 'Snooze', 'Online', 'Online'];
 
   var state = {
     uuid: '', action: '', ws: null,
     mode: 'launch',
     settings: {},           // Launch: the button's settings. Dynamic buttons: the shown game's icon settings.
     actionSettings: {},     // dynamic buttons: the button's own settings (which slot, show name, ...)
-    slot: { game: null, items: [], held: false, steamFound: true, loaded: false, reqId: 0 },
+    slot: { game: null, items: [], held: false, steamFound: true, loaded: false, reqId: 0, extra: {} },
+    friends: { list: [], loaded: false, reqId: 0, error: null },
     storedWait: {}, folder: { reqId: 0, pending: null },
     global: clone(DEFAULT_GLOBAL),
     libGames: [], games: [], meta: null, base: '', httpOk: null,
@@ -152,6 +158,7 @@
       else if (p.event === 'sgdbGame' || p.event === 'sgdbSearch' || p.event === 'sgdbAssets') onSgReply(p);
       else if (p.event === 'panelShown') onPanelShown();
       else if (p.event === 'slotState') onSlotState(p);
+      else if (p.event === 'friendList') onFriendList(p);
       else if (p.event === 'slotChanged') requestSlot(false);
       else if (p.event === 'storedIcon') settleStored(p);
       else if (p.event === 'iconFolderInfo') onFolderInfo(p);
@@ -166,6 +173,9 @@
     var out = clone(DEFAULT_GLOBAL);
     if (typeof g.steamPath === 'string') out.steamPath = g.steamPath;
     if (typeof g.iconFolder === 'string') out.iconFolder = g.iconFolder.trim();
+    if (typeof g.steamApiKey === 'string') out.steamApiKey = g.steamApiKey.trim().slice(0, 64);
+    if (g.storeOpen === 'browser') out.storeOpen = 'browser';
+    if (typeof g.priceCountry === 'string' && /^([A-Z]{2})?$/.test(g.priceCountry)) out.priceCountry = g.priceCountry;
     if (typeof g.cdn === 'boolean') out.cdn = g.cdn;
     if (typeof g.sgdbKey === 'string') out.sgdbKey = g.sgdbKey.trim().slice(0, 128);
     if (typeof g.sgdbHumor === 'boolean') out.sgdbHumor = g.sgdbHumor;
@@ -257,13 +267,18 @@
       saveSettings(false);
     }
     rebuildGames();
-    if (state.mode !== 'launch') $('slot-current-host').appendChild($('current')); // the game box sits in the slot panel
+    if (state.mode !== 'launch') {
+      // The game box (and the "holding still" note) sit in the action's own panel.
+      $('slot-host-' + state.mode).appendChild($('current'));
+      $('slot-host-' + state.mode).appendChild($('slot-held'));
+    }
     bind();
     renderAll();
     state.history.original = snapshot();
     renderHistory();
     requestLibrary(false);
     if (state.mode !== 'launch') requestSlot(false);
+    if (state.mode === 'friends') requestFriends(false);
   }
 
   function renderAll() {
@@ -272,6 +287,9 @@
     $('opt-icon-style').value = state.global.iconStyle;
     $('opt-steam-path').value = state.global.steamPath;
     $('opt-icon-folder').value = state.global.iconFolder;
+    $('opt-steam-api-key').value = state.global.steamApiKey;
+    $('opt-store-open').value = state.global.storeOpen;
+    $('opt-price-country').value = state.global.priceCountry;
     $('opt-cdn').checked = !!state.global.cdn;
     $('opt-sgdb-key').value = state.global.sgdbKey;
     $('opt-sgdb-humor').checked = !!state.global.sgdbHumor;
@@ -1313,6 +1331,7 @@
     historyStatus('');
     renderHistory();
     if (state.mode !== 'launch') requestSlot(false);
+    if (state.mode === 'friends') requestFriends(false);
     // The artwork wall may never have loaded while the panel sat in the background: try again.
     var sg = state.sgdb;
     if (!$('sgdb').hidden && !sg.items.length && !sg.loading && !sg.finding) reloadSgdb();
@@ -1875,6 +1894,7 @@
     sl.held = !!p.held;
     sl.items = p.items || [];
     sl.steamFound = p.steamFound !== false;
+    sl.extra = p;
     var g = p.game ? makeGame(p.game) : null;
     sl.game = g;
     var icon = p.iconSettings || {};
@@ -1899,6 +1919,11 @@
   }
 
   function slotSubtitle(g) {
+    if (state.mode === 'friends') {
+      var x = state.slot.extra || {};
+      var who = x.who ? 'Started by ' + x.who.name + (x.who.since ? ' ' + ago(x.who.since / 1000) : '') + '. ' : 'The last game a friend played. ';
+      return who + (x.owned === false ? 'You don’t own it, so pressing opens its store page.' : 'Pressing the button launches it.');
+    }
     var it = state.slot.items.filter(function (i) { return i.key === g.key; })[0];
     var when = it && it.t ? 'Last played ' + ago(it.t) + '. ' : '';
     return when + 'Pressing the button launches it.';
@@ -1906,6 +1931,14 @@
 
   function slotEmptyText() {
     if (!state.slot.loaded) return '';
+    if (state.mode === 'friends') {
+      var x = state.slot.extra || {};
+      if (!x.hasKey) return 'Add your Steam Web API key below to follow friends.';
+      if (x.error) return x.error.message || 'Couldn’t reach Steam.';
+      if (!(state.actionSettings.friends || []).length) return 'Choose friends to follow below.';
+      return 'Nobody you follow is playing a game that fits right now' +
+        (x.idle ? ', so the button shows ' + x.idle.name + ' (' + (STATE_NAMES[x.idle.state] || 'online') + ').' : '.');
+    }
     if (!state.slot.steamFound) return 'Steam wasn’t found. Set the Steam folder under Settings.';
     return 'Fewer than ' + rank() + ' recently played games were found, so the button shows its default icon.';
   }
@@ -1927,6 +1960,7 @@
   }
 
   function renderSlot() {
+    if (state.mode === 'friends') { renderFriendsPanel(); return; }
     if (state.mode !== 'recent') return;
     var input = $('rank');
     if (document.activeElement !== input) input.value = String(rank());
@@ -1959,11 +1993,123 @@
   }
 
   function bindSlot() {
+    if (state.mode === 'friends') { bindFriends(); return; }
     if (state.mode !== 'recent') return;
     var input = $('rank');
     input.addEventListener('change', function () { setRank(input.value); input.value = String(rank()); });
     $('show-name').addEventListener('change', function (e) { state.actionSettings.showName = e.target.checked; saveActionSettings(); });
     $('slot-refresh').addEventListener('click', function () { requestSlot(true); });
+  }
+
+  // ----------------------------------------------------- Launch Friends
+
+  function requestFriends(refresh) {
+    var id = ++state.friends.reqId;
+    if (!state.global.steamApiKey) { renderFriendsPanel(); return; }
+    $('friends-status').textContent = state.friends.loaded ? '' : 'Loading your friends…';
+    toPlugin({ cmd: 'friendList', requestId: id, refresh: !!refresh });
+  }
+
+  function onFriendList(p) {
+    var f = state.friends;
+    if (p.requestId !== f.reqId) return;
+    f.loaded = true;
+    f.error = p.error || null;
+    f.list = p.friends || [];
+    renderFriendsPanel();
+  }
+
+  function friendState(fr) {
+    if (fr.gameName) return { text: 'Playing ' + fr.gameName, cls: 'playing' };
+    if (!fr.state && fr.visible === false) return { text: 'hidden', cls: '' };
+    return { text: STATE_NAMES[fr.state] || 'Offline', cls: fr.state ? 'online' : '' };
+  }
+
+  function chosenFriends() { return Array.isArray(state.actionSettings.friends) ? state.actionSettings.friends.map(String) : []; }
+
+  function renderFriendsPanel() {
+    if (state.mode !== 'friends') return;
+    var s = state.actionSettings, f = state.friends;
+    var hasKey = !!state.global.steamApiKey;
+    $('friends-setup').hidden = hasKey && !(f.error && f.error.code === 'bad_key');
+    if (f.error && f.error.code === 'bad_key') $('friends-key-msg').textContent = 'Steam rejected that key. Check it and paste it again.';
+    $('friends-scope').value = s.scope === 'owned' || s.scope === 'any' ? s.scope : 'installed';
+    $('friends-price').checked = !!s.showPrice;
+    $('friends-price').disabled = $('friends-scope').value !== 'any';
+    $('friends-idle').value = s.keepLast ? 'keep' : '';
+    var chosen = chosenFriends();
+    var q = norm($('friends-search').value);
+    var list = f.list.slice().sort(function (a, b) {
+      var ca = chosen.indexOf(a.id) !== -1, cb = chosen.indexOf(b.id) !== -1;
+      if (ca !== cb) return ca ? -1 : 1;
+      if (!!a.state !== !!b.state) return a.state ? -1 : 1;
+      return collator ? collator.compare(a.name, b.name) : (a.name < b.name ? -1 : 1);
+    }).filter(function (fr) { return !q || norm(fr.name).indexOf(q) !== -1; });
+    var ul = $('friends-list');
+    ul.textContent = '';
+    list.forEach(function (fr) {
+      var li = el('li');
+      var lab = el('label');
+      var cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = chosen.indexOf(fr.id) !== -1;
+      cb.addEventListener('change', function () { toggleFriend(fr.id, cb.checked); });
+      var img = el('img');
+      img.alt = '';
+      if (/^https:\/\/[a-z.]*steamstatic\.com\//.test(fr.avatar || '')) img.src = fr.avatar;
+      var st = friendState(fr);
+      lab.appendChild(cb);
+      lab.appendChild(img);
+      lab.appendChild(el('span', 'fname', fr.name || fr.id));
+      lab.appendChild(el('span', 'fstate ' + st.cls, st.text));
+      li.appendChild(lab);
+      ul.appendChild(li);
+    });
+    var msg = '';
+    if (!hasKey) msg = '';
+    else if (f.error) msg = f.error.message || 'Couldn’t reach Steam.';
+    else if (f.loaded && !f.list.length) msg = 'No friends found. Is your friend list private, or is this the right Steam account?';
+    else if (f.loaded) msg = chosen.length ? 'Following ' + chosen.length + ' friend' + (chosen.length === 1 ? '' : 's') + '.' : 'Tick the friends this button should follow.';
+    $('friends-status').textContent = msg;
+  }
+
+  function toggleFriend(id, on) {
+    var ids = chosenFriends().filter(function (x) { return x !== id; });
+    if (on) ids.push(id);
+    state.actionSettings.friends = ids;
+    saveActionSettings();
+    renderFriendsPanel();
+  }
+
+  function saveFriendsKey(raw) {
+    var v = String(raw || '').trim();
+    $('friends-key-msg').textContent = '';
+    if (v && !/^[A-Fa-f0-9]{32}$/.test(v)) {
+      $('friends-key-msg').textContent = 'That doesn’t look like a Steam Web API key (32 letters and numbers, 0-9 and A-F).';
+      return;
+    }
+    state.global.steamApiKey = v;
+    state.friends.error = null;
+    saveGlobal();
+    $('opt-steam-api-key').value = v;
+    $('friends-key').value = '';
+    renderFriendsPanel();
+    setTimeout(function () { requestFriends(true); requestSlot(false); }, 300);
+  }
+
+  function bindFriends() {
+    $('friends-key-save').addEventListener('click', function () { saveFriendsKey($('friends-key').value); });
+    $('friends-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveFriendsKey($('friends-key').value); } });
+    $('friends-key-open').addEventListener('click', function () { send({ event: 'openUrl', payload: { url: 'https://steamcommunity.com/dev/apikey' } }); });
+    $('friends-refresh').addEventListener('click', function () { requestFriends(true); requestSlot(false); });
+    $('friends-search').addEventListener('input', renderFriendsPanel);
+    $('friends-scope').addEventListener('change', function (e) {
+      state.actionSettings.scope = e.target.value;
+      saveActionSettings();
+      renderFriendsPanel();
+    });
+    $('friends-price').addEventListener('change', function (e) { state.actionSettings.showPrice = e.target.checked; saveActionSettings(); });
+    $('friends-idle').addEventListener('change', function (e) { state.actionSettings.keepLast = e.target.value === 'keep'; saveActionSettings(); });
   }
 
   // ------------------------------------------------------- icons folder
@@ -2138,6 +2284,13 @@
     $('opt-icon-style').addEventListener('change', function (e) { state.global.iconStyle = e.target.value; saveGlobal(); renderIconStyle(); });
     $('opt-steam-path').addEventListener('change', function (e) { state.global.steamPath = e.target.value.trim(); saveGlobal(); requestLibrary(true); });
     $('opt-icon-folder').addEventListener('change', function (e) { onFolderInput(e.target.value.trim()); });
+    $('opt-steam-api-key').addEventListener('change', function (e) {
+      state.global.steamApiKey = e.target.value.trim();
+      saveGlobal();
+      if (state.mode === 'friends') { state.friends.error = null; setTimeout(function () { requestFriends(true); requestSlot(false); }, 300); }
+    });
+    $('opt-store-open').addEventListener('change', function (e) { state.global.storeOpen = e.target.value; saveGlobal(); });
+    $('opt-price-country').addEventListener('change', function (e) { state.global.priceCountry = e.target.value; saveGlobal(); });
     $('folder-move').addEventListener('click', function () { finishFolder(true); });
     $('folder-leave').addEventListener('click', function () { finishFolder(false); });
     $('folder-cancel').addEventListener('click', cancelFolder);
