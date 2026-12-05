@@ -3,14 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Steam Buttons – Launch</title>
+  <title>Steam Buttons</title>
   <link rel="stylesheet" href="launch.css">
+  <link rel="stylesheet" href="recent.css">
 </head>
 <body>
 <main>
 
+  <!-- Launch Recent: which recently played game this button shows -->
+  <section class="block only-recent" id="recent-panel">
+    <label for="rank">Recently played game</label>
+    <div class="row tight rank-row">
+      <input type="number" id="rank" min="1" max="50" step="1" inputmode="numeric" aria-describedby="rank-hint">
+      <span class="hint" id="rank-hint">1 is the most recent; up to 50.</span>
+    </div>
+    <div id="slot-current-host"></div>
+    <p class="hint note-box" id="slot-held" hidden>While this panel is open the button stays on this game, so you can edit its icon.
+      It catches up with what you have played once you open a different button or close the panel.</p>
+    <label class="check name-check"><input type="checkbox" id="show-name"> <span>Show the game&#8217;s name as the button title</span></label>
+    <div class="row between">
+      <span class="label">Your recently played games</span>
+      <button type="button" id="slot-refresh" class="link">Check again</button>
+    </div>
+    <ol id="recent-list" class="recent-list" aria-label="Recently played games"></ol>
+    <p class="hint">Only installed games and non-Steam shortcuts count, and only the 50 most recent: a number past the end of
+      the list leaves the button on its default icon until you have played that many. Pressing the button uses the default
+      launch method (<code id="method-hint">steam://run</code>) from Settings.</p>
+  </section>
+
   <!-- 1. URL -->
-  <section class="block">
+  <section class="block only-launch">
     <label for="url">Steam URL</label>
     <div class="url-row">
       <input id="url" class="mono" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"
@@ -29,7 +51,7 @@
   </section>
 
   <!-- 2. Game / program picker -->
-  <section class="block picker" id="picker">
+  <section class="block picker only-launch" id="picker">
     <label for="search" id="picker-label">Game or program</label>
 
     <div class="current" id="current">
@@ -66,7 +88,7 @@
   </section>
 
   <!-- 3. Launch options -->
-  <section class="block">
+  <section class="block only-launch">
     <div class="row between">
       <span class="label" id="opts-label">Launch options</span>
       <span class="row tight">
@@ -96,6 +118,7 @@
       <option value="icon">Small game icon</option>
       <option value="custom">Custom crop&hellip;</option>
       <option value="sgdb">SteamGridDB art&hellip;</option>
+      <option value="saved" id="icon-style-saved" hidden disabled>Picture from your icons folder</option>
     </select>
     <p id="icon-hint" class="hint"></p>
 
@@ -231,6 +254,23 @@
       <label for="opt-steam-path">Steam folder</label>
       <input id="opt-steam-path" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="Detected automatically">
       <p class="hint">Only needed if Steam lives somewhere unusual.</p>
+    </div>
+
+    <div class="setting">
+      <label for="opt-icon-folder">Icons folder</label>
+      <input id="opt-icon-folder" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="The plugin's data folder">
+      <p class="hint">Icons that differ from the default are saved here per game, e.g. <code>Half-Life 2 (Steam 220).jpg</code>,
+        and used whenever that game is put on a button. Replace or delete a file and buttons follow within a few seconds.
+        Leave empty for the plugin's data folder.</p>
+      <div id="folder-ask" class="note-box" hidden>
+        <p id="folder-ask-text"></p>
+        <div class="row tight">
+          <button type="button" id="folder-move" class="btn">Move them</button>
+          <button type="button" id="folder-leave" class="btn">Start with an empty folder</button>
+          <button type="button" id="folder-cancel" class="link">Cancel</button>
+        </div>
+      </div>
+      <p id="folder-msg" class="hint" role="status" aria-live="polite"></p>
     </div>
 
     <label class="check"><input type="checkbox" id="opt-cdn"> <span>Look up missing artwork and names online (Steam’s servers)</span></label>

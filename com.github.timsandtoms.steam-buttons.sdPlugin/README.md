@@ -53,14 +53,24 @@ Drag **Steam Buttons → Launch Recent** onto a key. It shows and launches one o
 
 | Control | What it does |
 | --- | --- |
-| **Recently played game** | Which one the key shows: the most recent, 2nd, 3rd, 4th or 5th. Clicking a game in the list below picks its slot. |
-| **Button icon** | Cover art cropped, whole cover art, or Steam's small icon; or the default from a Launch button's Settings. |
+| **Recently played game** | Which one the key shows: 1 is the most recent, up to 50. Clicking a game in the list below picks its number. Only the 50 most recent games are tracked, and a number past the end of the list leaves the key on its default icon until you have played that many. |
+| **Button icon** | The full icon editor, as on a Launch button, for the game the key shows right now. The icon belongs to that game (see *Saved icons*). |
 | **Show the game's name as the button title** | Puts the name on the key and keeps it up to date. Off, the plugin leaves the title alone, so one typed into OpenDeck stays. |
 | **Check again** | Re-reads Steam now (it is otherwise checked every few seconds while the key is on screen). |
 
-Only installed games and non-Steam shortcuts are listed. The key launches with the default method from a Launch button's Settings (`run`, `launch` or `dialog`), and uses the same Steam folder and online-artwork settings.
+**While a Launch Recent key's panel is open, that key stays on the game it showed when you opened it**, so the icon you are editing doesn't change under you. It catches up as soon as you open another key or close the panel. Other Launch Recent keys keep moving.
+
+Only installed games and non-Steam shortcuts are listed. The key launches with the default method from Settings (`run`, `launch` or `dialog`), and uses the same Steam folder and online-artwork settings.
 
 Play times come from Steam's files: `LastPlayed` in `userdata/<you>/config/localconfig.vdf` and in each `appmanifest_*.acf`, and `LastPlayTime` in `shortcuts.vdf`; the newest wins. Steam doesn't always save these the moment a game starts, so the game Steam reports as running (`RunningAppID` in the Windows registry, or `registry.vdf` on Linux / macOS) and any game launched from one of this plugin's keys count as played right away.
+
+## Saved icons
+
+An icon that differs from the default (another built-in style, a custom crop, SteamGridDB art) is saved for its game, and used whenever that game is put on a key by any action. Changing it on one key changes it on every key showing that game; choosing the default style deletes the saved icon, and those keys go back to the default.
+
+The icons are pictures in the **Icons folder** (Settings), named after the game so they are easy to find: `Half-Life 2 (Steam 220).jpg`, `My Emulator (non-Steam 2147483649).jpg`. The part in brackets links a file to its game; the name before it can be anything. You can replace a picture (`.jpg` or `.png`) or delete it, and keys follow within about ten seconds. `steam-buttons-icons.json` in the same folder remembers how each icon was made, so it can be edited again.
+
+The folder defaults to the plugin's data folder: `%APPDATA%\steam-buttons\icons` on Windows, `~/Library/Application Support/steam-buttons/icons` on macOS, `~/.local/share/steam-buttons/icons` on Linux. When you change it, the panel offers to move the icons saved so far.
 
 ## How the library is found
 

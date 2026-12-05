@@ -1,4 +1,11 @@
-/* Steam Buttons – property inspector for the "Launch" action. */
+/*
+ * Steam Buttons – property inspector for every action.
+ *
+ * Launch buttons pick their game here. Launch Recent buttons have their game picked for them by
+ * the plugin ("dynamic" buttons): this panel then edits the icon of the game the button shows
+ * right now. Either way, an icon that differs from the default is saved for that game by the
+ * plugin, and every button showing that game uses it.
+ */
 (function () {
   'use strict';
 
@@ -36,6 +43,7 @@
     chips: DEFAULT_CHIPS.slice(),
     iconStyle: 'cover',
     steamPath: '',
+    iconFolder: '',           // '' = the default folder for plugin data
     cdn: true,
     sgdbKey: '',              // the person's own SteamGridDB API key
     sgdbHumor: false,
@@ -46,10 +54,19 @@
   var MAX_ROWS = 200;
   var MAX_CUSTOM = 200;
   var ICON_SIZE = 144;
+  var RECENT_MAX = 50;
+  var ACTION_MODES = {
+    'com.github.timsandtoms.steam-buttons.launch': 'launch',
+    'com.github.timsandtoms.steam-buttons.recent': 'recent'
+  };
 
   var state = {
     uuid: '', action: '', ws: null,
-    settings: {},
+    mode: 'launch',
+    settings: {},           // Launch: the button's settings. Dynamic buttons: the shown game's icon settings.
+    actionSettings: {},     // dynamic buttons: the button's own settings (which slot, show name, ...)
+    slot: { game: null, items: [], held: false, steamFound: true, loaded: false, reqId: 0 },
+    storedWait: {}, folder: { reqId: 0, pending: null },
     global: clone(DEFAULT_GLOBAL),
     libGames: [], games: [], meta: null, base: '', httpOk: null,
     loaded: false, scanning: false, scanTimer: null, scanNote: null, manualScan: false,
@@ -89,8 +106,11 @@
     try {
       var ai = JSON.parse(actionInfo);
       state.action = ai.action;
-      state.settings = (ai.payload && ai.payload.settings) || {};
+      state.mode = ACTION_MODES[ai.action] || 'launch';
+      if (state.mode === 'launch') state.settings = (ai.payload && ai.payload.settings) || {};
+      else state.actionSettings = (ai.payload && ai.payload.settings) || {};
     } catch (e) { /* keep defaults */ }
+    document.body.className = 'mode-' + state.mode + (state.mode === 'launch' ? '' : ' dynamic');
 
     state.ws = new WebSocket('ws://127.0.0.1:' + port);
     state.ws.onopen = function () {
@@ -112,9 +132,15 @@
       if (state.initDone) { rebuildGames(); renderAll(); } else init(false);
     } else if (msg.event === 'didReceiveSettings') {
       var s = (msg.payload && msg.payload.settings) || {};
-      if (document.activeElement !== $('url') && s.url !== undefined && s.url !== state.settings.url) {
+      if (state.mode !== 'launch') {
+        state.actionSettings = s;
+        renderSlot();
+      } else if (document.activeElement !== $('url') && s.url !== undefined && s.url !== state.settings.url) {
         state.settings = s;
         renderAll();
+      } else if (iconSig(s) !== iconSig(state.settings)) {
+        // The plugin brought this button in line with its game's saved icon (edited elsewhere).
+        adoptIcon(s);
       }
     } else if (msg.event === 'sendToPropertyInspector') {
       var p = msg.payload || {};
@@ -125,6 +151,11 @@
       else if (p.event === 'sgdbImage') onSgImage(p);
       else if (p.event === 'sgdbGame' || p.event === 'sgdbSearch' || p.event === 'sgdbAssets') onSgReply(p);
       else if (p.event === 'panelShown') onPanelShown();
+      else if (p.event === 'slotState') onSlotState(p);
+      else if (p.event === 'slotChanged') requestSlot(false);
+      else if (p.event === 'storedIcon') settleStored(p);
+      else if (p.event === 'iconFolderInfo') onFolderInfo(p);
+      else if (p.event === 'iconFolderMoved') onFolderMoved(p);
       else if (p.event === 'error') onPluginError(p);
     }
   }
@@ -134,6 +165,7 @@
   function mergeGlobal(g) {
     var out = clone(DEFAULT_GLOBAL);
     if (typeof g.steamPath === 'string') out.steamPath = g.steamPath;
+    if (typeof g.iconFolder === 'string') out.iconFolder = g.iconFolder.trim();
     if (typeof g.cdn === 'boolean') out.cdn = g.cdn;
     if (typeof g.sgdbKey === 'string') out.sgdbKey = g.sgdbKey.trim().slice(0, 128);
     if (typeof g.sgdbHumor === 'boolean') out.sgdbHumor = g.sgdbHumor;
@@ -165,10 +197,51 @@
     try { window.localStorage.setItem('steam-buttons.global', JSON.stringify(state.global)); } catch (e) { /* ignore */ }
   }
 
+  /**
+   * Saves the icon settings. A Launch button stores them with the button; on a dynamic button
+   * they belong to the game it shows, and the plugin saves them for that game.
+   */
   function saveSettings(now) {
     clearTimeout(state.saveTimer);
-    var run = function () { send({ event: 'setSettings', context: state.uuid, payload: state.settings }); };
+    var run;
+    if (state.mode === 'launch') {
+      run = function () { send({ event: 'setSettings', context: state.uuid, payload: state.settings }); };
+    } else {
+      var game = state.slot.game;
+      if (!game) return;
+      run = function () {
+        var s = state.settings;
+        toPlugin({ cmd: 'saveGameIcon', game: game, settings: {
+          icon: s.icon || '', iconStyle: s.iconStyle || '', crop: s.crop || null, sgdb: s.sgdb || null, sgdbGame: s.sgdbGame || null
+        } });
+      };
+    }
     if (now) run(); else state.saveTimer = setTimeout(run, 250);
+  }
+
+  /** A dynamic button's own settings (slot, show name, ...). */
+  function saveActionSettings() {
+    send({ event: 'setSettings', context: state.uuid, payload: state.actionSettings });
+  }
+
+  function iconSig(s) {
+    s = s || {};
+    return JSON.stringify([s.icon || '', s.iconStyle || '', s.crop || null, s.sgdb || null]);
+  }
+
+  /** Takes over icon settings changed outside this panel (another button, or a file replaced by hand). */
+  function adoptIcon(s) {
+    if (state.crop) clearTimeout(state.crop.timer);
+    state.crop = null;
+    state.cropOpen = false;
+    state.iconFor = ++state.iconSeq;
+    var st = state.settings;
+    ['icon', 'iconStyle', 'crop', 'sgdb', 'sgdbGame', 'iconSyncedAt'].forEach(function (k) {
+      if (s[k] !== undefined && s[k] !== null) st[k] = s[k]; else delete st[k];
+    });
+    renderCurrent();
+    renderIconStyle();
+    markSgSelection();
   }
 
   // -------------------------------------------------------------- init
@@ -179,16 +252,18 @@
     state.initDone = true;
     // Buttons saved by older versions have no style of their own (''), so they would follow the
     // default. Pin the current default onto them so they stop changing with it.
-    if (state.settings.selected && !state.settings.iconStyle) {
+    if (state.mode === 'launch' && state.settings.selected && !state.settings.iconStyle) {
       state.settings.iconStyle = state.global.iconStyle;
       saveSettings(false);
     }
     rebuildGames();
+    if (state.mode !== 'launch') $('slot-current-host').appendChild($('current')); // the game box sits in the slot panel
     bind();
     renderAll();
     state.history.original = snapshot();
     renderHistory();
     requestLibrary(false);
+    if (state.mode !== 'launch') requestSlot(false);
   }
 
   function renderAll() {
@@ -196,6 +271,7 @@
     $('opt-default-method').value = state.global.defaultMethod;
     $('opt-icon-style').value = state.global.iconStyle;
     $('opt-steam-path').value = state.global.steamPath;
+    $('opt-icon-folder').value = state.global.iconFolder;
     $('opt-cdn').checked = !!state.global.cdn;
     $('opt-sgdb-key').value = state.global.sgdbKey;
     $('opt-sgdb-humor').checked = !!state.global.sgdbHumor;
@@ -207,6 +283,7 @@
     renderChipEditor();
     updateCount();
     if (state.open) renderList();
+    renderSlot();
   }
 
   // ------------------------------------------------------- url controls
@@ -309,6 +386,7 @@
   // ------------------------------------------------------- current pick
 
   function selectedGame() {
+    if (state.mode !== 'launch') return state.slot.game;
     var sel = state.settings.selected;
     if (!sel) return null;
     return state.games.filter(function (g) { return g.key === sel.key; })[0] || null;
@@ -316,8 +394,14 @@
 
   function renderCurrent() {
     var sel = state.settings.selected;
-    $('current-name').textContent = sel && sel.name ? sel.name : (SU.parse(currentUrl()) ? 'Custom URL' : 'Nothing selected');
-    $('current-sub').textContent = state.settings.icon ? 'This icon is shown on the button.' : 'No icon set. Pick a title to use its icon.';
+    if (state.mode !== 'launch') {
+      var g = state.slot.game;
+      $('current-name').textContent = g ? g.name : (state.slot.loaded ? 'Nothing here yet' : 'Looking…');
+      $('current-sub').textContent = g ? slotSubtitle(g) : slotEmptyText();
+    } else {
+      $('current-name').textContent = sel && sel.name ? sel.name : (SU.parse(currentUrl()) ? 'Custom URL' : 'Nothing selected');
+      $('current-sub').textContent = state.settings.icon ? 'This icon is shown on the button.' : 'No icon set. Pick a title to use its icon.';
+    }
     var prev = $('key-preview');
     var ok = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(state.settings.icon || '');
     prev.style.backgroundImage = ok ? 'url("' + state.settings.icon + '")' : 'none';
@@ -330,7 +414,10 @@
     var game = selectedGame();
     sel.disabled = !game;
     sel.value = state.settings.iconStyle || state.global.iconStyle;
-    $('icon-hint').textContent = game ? 'Applies to this button only.' : 'Pick a title above to choose how its icon looks.';
+    var savedOpt = $('icon-style-saved');
+    savedOpt.hidden = savedOpt.disabled = sel.value !== 'saved';
+    $('icon-hint').textContent = !game ? (state.mode === 'launch' ? 'Pick a title above to choose how its icon looks.' : '')
+      : 'Belongs to ' + game.name + ': every button showing it uses this icon. Anything but the default is saved in your icons folder (Settings).';
     var custom = !!game && sel.value === 'custom';
     var onSgdb = !!game && sel.value === 'sgdb';
     $('sgdb').hidden = !onSgdb;
@@ -341,6 +428,7 @@
   }
 
   function syncSelectionFromUrl() {
+    if (state.mode !== 'launch') return;
     var p = SU.parse(currentUrl());
     if (!p || !state.games.length) return;
     var g = state.games.filter(function (x) { return x.id === p.id; })[0];
@@ -1224,6 +1312,7 @@
     };
     historyStatus('');
     renderHistory();
+    if (state.mode !== 'launch') requestSlot(false);
     // The artwork wall may never have loaded while the panel sat in the background: try again.
     var sg = state.sgdb;
     if (!$('sgdb').hidden && !sg.items.length && !sg.loading && !sg.finding) reloadSgdb();
@@ -1731,7 +1820,203 @@
     renderCurrent();
     renderIconStyle();
     saveSettings(true);
-    applyIconFor(game);
+    // A game with a saved icon (from this or any other button) starts with that.
+    var stamp = ++state.iconSeq;
+    state.iconFor = stamp;
+    askStored(game).then(function (entry) {
+      if (state.iconFor !== stamp) return;
+      if (entry && entry.icon) applyStored(entry);
+      else applyIconFor(game);
+    });
+  }
+
+  function askStored(game) {
+    return new Promise(function (resolve) {
+      var id = ++state.reqId;
+      state.storedWait[id] = resolve;
+      toPlugin({ cmd: 'storedIcon', key: game.key, requestId: id });
+      setTimeout(function () { settleStored({ requestId: id, entry: null }); }, 4000);
+    });
+  }
+  function settleStored(p) {
+    var fn = state.storedWait[p.requestId];
+    if (!fn) return;
+    delete state.storedWait[p.requestId];
+    fn(p.entry || null);
+  }
+
+  function applyStored(entry) {
+    var st = state.settings;
+    st.icon = entry.icon;
+    st.iconStyle = entry.iconStyle || 'saved';
+    ['crop', 'sgdb', 'sgdbGame'].forEach(function (k) { if (entry[k]) st[k] = clone(entry[k]); else delete st[k]; });
+    if (state.history.awaitOriginal) { state.history.original = snapshot(); state.history.awaitOriginal = false; }
+    renderCurrent();
+    renderIconStyle();
+    saveSettings(true);
+  }
+
+  // ----------------------------------------------- dynamic buttons (slots)
+
+  function requestSlot(refresh) {
+    var id = ++state.slot.reqId;
+    toPlugin({ cmd: 'slotState', requestId: id, refresh: !!refresh });
+  }
+
+  /**
+   * The plugin says which game this button shows (and holds it there while the panel is open).
+   * A different game than before starts a fresh editor and history.
+   */
+  function onSlotState(p) {
+    if (p.requestId && p.requestId !== state.slot.reqId) return; // an older answer
+    var sl = state.slot;
+    var before = sl.game ? sl.game.key : '';
+    sl.loaded = true;
+    sl.held = !!p.held;
+    sl.items = p.items || [];
+    sl.steamFound = p.steamFound !== false;
+    var g = p.game ? makeGame(p.game) : null;
+    sl.game = g;
+    var icon = p.iconSettings || {};
+    if ((g ? g.key : '') !== before) {
+      clearTimeout(state.saveTimer);
+      if (state.crop) clearTimeout(state.crop.timer);
+      state.crop = null;
+      state.cropOpen = false;
+      state.iconFor = ++state.iconSeq;
+      state.settings = g ? { selected: { key: g.key, id: g.id, kind: g.kind, name: g.name } } : {};
+      ['icon', 'iconStyle', 'crop', 'sgdb', 'sgdbGame'].forEach(function (k) { if (icon[k]) state.settings[k] = clone(icon[k]); });
+      resetSgdb();
+      state.history = { past: [], future: [], original: snapshot(), awaitOriginal: false };
+      historyStatus('');
+    } else if (g && !state.cropOpen && iconSig(icon) !== iconSig(state.settings)) {
+      adoptIcon(icon);
+    }
+    renderCurrent();
+    renderIconStyle();
+    renderSlot();
+    maybeStartSgdb();
+  }
+
+  function slotSubtitle(g) {
+    var it = state.slot.items.filter(function (i) { return i.key === g.key; })[0];
+    var when = it && it.t ? 'Last played ' + ago(it.t) + '. ' : '';
+    return when + 'Pressing the button launches it.';
+  }
+
+  function slotEmptyText() {
+    if (!state.slot.loaded) return '';
+    if (!state.slot.steamFound) return 'Steam wasn’t found. Set the Steam folder under Settings.';
+    return 'Fewer than ' + rank() + ' recently played games were found, so the button shows its default icon.';
+  }
+
+  function ago(t) {
+    var s = Math.max(0, Date.now() / 1000 - t);
+    if (s < 90) return 'just now';
+    if (s < 3600) return Math.round(s / 60) + ' min ago';
+    if (s < 86400) return Math.round(s / 3600) + ' h ago';
+    var d = Math.round(s / 86400);
+    if (d === 1) return 'yesterday';
+    if (d < 30) return d + ' days ago';
+    return new Date(t * 1000).toLocaleDateString();
+  }
+
+  function rank() {
+    var n = Math.round(Number(state.actionSettings.rank) || 1);
+    return Math.min(RECENT_MAX, Math.max(1, n));
+  }
+
+  function renderSlot() {
+    if (state.mode !== 'recent') return;
+    var input = $('rank');
+    if (document.activeElement !== input) input.value = String(rank());
+    $('show-name').checked = !!state.actionSettings.showName;
+    $('method-hint').textContent = { run: 'steam://run', launch: 'steam://launch', dialog: 'steam://launch/…/dialog' }[state.global.defaultMethod] || 'steam://run';
+    var ol = $('recent-list');
+    ol.textContent = '';
+    state.slot.items.forEach(function (it, i) {
+      var li = document.createElement('li');
+      var b = el('button');
+      b.type = 'button';
+      b.setAttribute('aria-current', String(i + 1 === rank()));
+      b.title = 'Show this one on the button';
+      b.appendChild(el('span', 'rank', (i + 1) + '.'));
+      b.appendChild(el('span', 'name', it.name));
+      b.appendChild(el('span', 'when', it.t ? ago(it.t) : ''));
+      b.addEventListener('click', function () { setRank(i + 1); });
+      li.appendChild(b);
+      ol.appendChild(li);
+    });
+    $('slot-held').hidden = !state.slot.held;
+  }
+
+  function setRank(n) {
+    n = Math.min(RECENT_MAX, Math.max(1, Math.round(Number(n) || 1)));
+    if (n === rank() && state.actionSettings.rank) return;
+    state.actionSettings.rank = n;
+    saveActionSettings();
+    renderSlot();
+  }
+
+  function bindSlot() {
+    if (state.mode !== 'recent') return;
+    var input = $('rank');
+    input.addEventListener('change', function () { setRank(input.value); input.value = String(rank()); });
+    $('show-name').addEventListener('change', function (e) { state.actionSettings.showName = e.target.checked; saveActionSettings(); });
+    $('slot-refresh').addEventListener('click', function () { requestSlot(true); });
+  }
+
+  // ------------------------------------------------------- icons folder
+
+  /** Changing the icons folder asks first whether to move the icons saved so far. */
+  function onFolderInput(value) {
+    var id = ++state.folder.reqId;
+    state.folder.pending = { path: value, id: id };
+    $('folder-msg').textContent = 'Checking…';
+    toPlugin({ cmd: 'iconFolderInfo', path: value, requestId: id });
+  }
+
+  function onFolderInfo(p) {
+    var f = state.folder;
+    if (!f.pending || p.requestId !== f.pending.id) return;
+    $('opt-icon-folder').placeholder = p.defaultDir || '';
+    if (p.same) {
+      f.pending = null;
+      $('folder-ask').hidden = true;
+      $('folder-msg').textContent = 'Icons are saved in ' + p.current + '.';
+      if (state.global.iconFolder !== $('opt-icon-folder').value.trim()) { state.global.iconFolder = $('opt-icon-folder').value.trim(); saveGlobal(); }
+      return;
+    }
+    if (!p.count) { finishFolder(false); return; }
+    $('folder-ask-text').textContent = 'Move your ' + p.count + ' saved icon' + (p.count === 1 ? '' : 's') + ' from ' + p.current + ' to ' + p.target + '?' +
+      (p.targetCount ? ' The new folder already has ' + p.targetCount + '; those are kept.' : '');
+    $('folder-ask').hidden = false;
+    $('folder-msg').textContent = '';
+  }
+
+  function finishFolder(move) {
+    var f = state.folder;
+    if (!f.pending) return;
+    $('folder-ask').hidden = true;
+    $('folder-msg').textContent = move ? 'Moving…' : 'Switching…';
+    toPlugin({ cmd: 'iconFolderMove', path: f.pending.path, move: move, requestId: f.pending.id });
+  }
+
+  function onFolderMoved(p) {
+    var f = state.folder;
+    if (!f.pending || p.requestId !== f.pending.id) return;
+    state.global.iconFolder = f.pending.path;
+    f.pending = null;
+    saveGlobal();
+    $('folder-msg').textContent = (p.failed ? p.failed + ' icon' + (p.failed === 1 ? '' : 's') + ' couldn’t be moved and stayed where they were. ' : '') +
+      (p.moved ? 'Moved ' + p.moved + ' icon' + (p.moved === 1 ? '' : 's') + '. ' : '') + 'Icons are now saved in ' + p.dir + '.';
+  }
+
+  function cancelFolder() {
+    state.folder.pending = null;
+    $('folder-ask').hidden = true;
+    $('folder-msg').textContent = '';
+    $('opt-icon-folder').value = state.global.iconFolder;
   }
 
   // ------------------------------------------------------------- events
@@ -1808,6 +2093,7 @@
     bindCrop();
     bindHistory();
     bindSgdb();
+    bindSlot();
 
     // picker
     var search = $('search');
@@ -1851,6 +2137,16 @@
     $('opt-default-method').addEventListener('change', function (e) { state.global.defaultMethod = e.target.value; saveGlobal(); renderControls(); });
     $('opt-icon-style').addEventListener('change', function (e) { state.global.iconStyle = e.target.value; saveGlobal(); renderIconStyle(); });
     $('opt-steam-path').addEventListener('change', function (e) { state.global.steamPath = e.target.value.trim(); saveGlobal(); requestLibrary(true); });
+    $('opt-icon-folder').addEventListener('change', function (e) { onFolderInput(e.target.value.trim()); });
+    $('folder-move').addEventListener('click', function () { finishFolder(true); });
+    $('folder-leave').addEventListener('click', function () { finishFolder(false); });
+    $('folder-cancel').addEventListener('click', cancelFolder);
+    $('settings').addEventListener('toggle', function () {
+      if (!$('settings').open || state.folder.pending) return;
+      var id = ++state.folder.reqId;
+      state.folder.pending = { path: state.global.iconFolder, id: id };
+      toPlugin({ cmd: 'iconFolderInfo', path: state.global.iconFolder, requestId: id });
+    });
     $('opt-cdn').addEventListener('change', function (e) { state.global.cdn = e.target.checked; saveGlobal(); });
     $('opt-sgdb-key').addEventListener('change', function (e) { saveSgKey(e.target.value); });
     $('opt-sgdb-humor').addEventListener('change', function (e) { state.global.sgdbHumor = e.target.checked; saveGlobal(); sgFiltersChanged(); });

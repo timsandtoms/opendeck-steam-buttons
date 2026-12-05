@@ -1,4 +1,15 @@
-/* Launch Recent inspector: additions to launch.css */
+/* Parts of the panel that only some actions use */
+body:not(.mode-launch) .only-launch { display: none !important; }
+.only-recent { display: none; }
+body.mode-recent .only-recent { display: block; }
+.note-box { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.note-box p { margin: 0 0 8px; }
+.rank-row input { width: 5.5em; min-height: 30px; padding: 5px 8px; color: var(--text); background: var(--field);
+  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
+.rank-row .hint { margin: 0; }
+.recent-list { max-height: 260px; overflow-y: auto; }
+
+/* Launch Recent */
 .current { margin-top: 10px; }
 .name-check { margin-top: 10px; }
 .recent-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }

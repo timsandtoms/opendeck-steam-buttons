@@ -42,8 +42,8 @@
       "Name": "Launch Recent",
       "UUID": "com.github.timsandtoms.steam-buttons.recent",
       "Icon": "imgs/recent",
-      "Tooltip": "Launch one of your most recently played games (1st to 5th). The button follows the list by itself.",
-      "PropertyInspectorPath": "ui/recent.html",
+      "Tooltip": "Launch your Nth most recently played game (up to the 50th). The button follows the list by itself.",
+      "PropertyInspectorPath": "ui/launch.html",
       "Controllers": ["Keypad"],
       "SupportedInMultiActions": true,
       "States": [

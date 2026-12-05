@@ -13,7 +13,6 @@
  */
 const { readLastPlayed, lastPlayedSignature, runningAppId } = require('./steam.js');
 
-const MAX_LIST = 10;
 const RESCAN_GAP_MS = 60 * 1000; // at most one library rescan a minute for titles we don't know
 
 class RecentTracker {
@@ -26,6 +25,7 @@ class RecentTracker {
     this.load = opts.load;
     this.onChange = opts.onChange;
     this.now = opts.now || (() => Date.now());
+    this.max = opts.max || 10;
     this.list = [];          // [{ key, name, t, game }]
     this.sig = '';
     this.launched = new Map(); // key -> seconds, launched from our buttons
@@ -93,7 +93,7 @@ class RecentTracker {
       // Only titles the library lists as installed (Proton, runtimes and other tools aren't in it).
       .filter((e) => e.game && e.game.installed)
       .sort((a, b) => b.t - a.t)
-      .slice(0, MAX_LIST)
+      .slice(0, this.max)
       .map((e) => ({ key: e.key, name: e.game.name, t: e.t, game: e.game }));
     return this._set(list);
   }

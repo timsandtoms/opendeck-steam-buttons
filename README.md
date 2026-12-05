@@ -11,7 +11,8 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 - **Launch options**: add options like `-novid` or `-windowed` to a button with one click.
 - **Run, launch or show Steam's launch-option picker**, per button.
 - **Undo / redo** for every icon change.
-- **Launch Recent**: a button that always shows and launches your 1st–5th most recently played game, like the recent games in Steam's tray menu, and updates by itself.
+- **Launch Recent**: a button that always shows and launches your Nth most recently played game (up to the 50th), like the recent games in Steam's tray menu, and updates by itself.
+- **Icons are saved per game**: a custom icon follows its game to every button that shows it, and is kept as a picture in a folder you choose.
 - Works on **Windows, macOS and Linux**, including Flatpak Steam.
 
 ## Requirements
@@ -32,7 +33,7 @@ Or download `com.github.timsandtoms.steam-buttons.sdPlugin.zip` from the [latest
 2. Click the search box and pick a game or program. The key takes its icon right away.
 3. Optional: change the icon style, add launch options, or choose **SteamGridDB art…** for community artwork.
 
-For your recently played games, drag **Steam Buttons → Launch Recent** onto a key and pick which one it shows (most recent, 2nd, … 5th). The key changes by itself when you play something else.
+For your recently played games, drag **Steam Buttons → Launch Recent** onto a key and pick which one it shows (1 = most recent, up to 50). The key changes by itself when you play something else; while its panel is open it holds still so you can edit the icon.
 
 ## SteamGridDB
 
