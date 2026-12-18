@@ -17,7 +17,7 @@
  * page but is never GitHub's "latest release", which is what the OpenDeck plugin list follows.
  * When it's ready, run "current" to tag the final vX.Y.Z.
  *
- * Updates manifest.json, package.json and package-lock.json, commits as "Release vX.Y.Z",
+ * Updates manifest.json, rust/Cargo.toml and rust/Cargo.lock, commits as "Release vX.Y.Z",
  * and creates the annotated tag vX.Y.Z. It does not push; run `git push --follow-tags` after.
  */
 const fs = require('fs');
@@ -28,8 +28,8 @@ const root = path.resolve(__dirname, '..');
 const plugin = fs.readdirSync(root).find((d) => d.endsWith('.sdPlugin') && fs.statSync(path.join(root, d)).isDirectory());
 if (!plugin) fail('Could not find the *.sdPlugin folder next to this script\'s parent directory.');
 const manifestPath = path.join(root, plugin, 'manifest.json');
-const pkgPath = path.join(root, plugin, 'package.json');
-const lockPath = path.join(root, plugin, 'package-lock.json');
+const cargoPath = path.join(root, 'rust', 'Cargo.toml');
+const lockPath = path.join(root, 'rust', 'Cargo.lock');
 
 function fail(msg) { console.error('\nError: ' + msg + '\n'); process.exit(1); }
 function git(...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim(); }
@@ -77,21 +77,16 @@ if (git('tag', '--list', tag)) fail('The tag ' + tag + ' already exists. Tags ar
 // manifest.json: edit just the one line so the file's formatting is untouched.
 fs.writeFileSync(manifestPath, manifestText.replace(versionLine, '$1' + version + '$3'));
 
-// package.json and package-lock.json: standard 2-space JSON.
-function updateJson(file, fn) {
-  if (!fs.existsSync(file)) return;
-  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  fn(data);
-  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+// rust/Cargo.toml: the version line of the [package] section. rust/Cargo.lock: the steam-buttons entry.
+function replaceOnce(file, re, label) {
+  const text = fs.readFileSync(file, 'utf8');
+  if (!re.test(text)) fail('No version found for ' + label + ' in ' + file);
+  fs.writeFileSync(file, text.replace(re, '$1' + version + '$2'));
 }
-updateJson(pkgPath, (d) => { d.version = version; });
-updateJson(lockPath, (d) => {
-  d.version = version;
-  if (d.packages && d.packages['']) d.packages[''].version = version;
-});
+replaceOnce(cargoPath, /(\[package\][^\[]*?\nversion\s*=\s*")[^"]*(")/, 'the package');
+replaceOnce(lockPath, /(\nname = "steam-buttons"\nversion = ")[^"]*(")/, 'steam-buttons');
 
-git('add', manifestPath, pkgPath);
-if (fs.existsSync(lockPath)) git('add', lockPath);
+git('add', manifestPath, cargoPath, lockPath);
 if (git('status', '--porcelain')) git('commit', '-m', 'Release ' + tag);
 else console.log('Files already at ' + version + '; no version commit needed.');
 git('tag', '-a', tag, '-m', 'Release ' + tag);

@@ -7,9 +7,15 @@
  *
  * Install the zip from OpenDeck's Plugins tab.
  *
- * Runtime dependencies are installed fresh (npm ci --omit=dev) into a temporary copy, so the zip
- * never picks up dev-only files, and your working folder is left untouched. No external zip tool is
- * needed (works the same on Windows, macOS and Linux).
+ * It compiles the Rust program in rust/ (cargo build --release) and puts it in the zip's bin/
+ * folder, named for this computer's platform (for example steam-buttons-x86_64-pc-windows-msvc.exe).
+ * A local build therefore only runs on this kind of computer. The release workflow builds the
+ * program for every platform and passes them all in with:
+ *
+ *   node scripts/package.js --bin-dir <folder>   use the programs in <folder> instead of compiling
+ *
+ * The plugin folder is copied to a temporary folder first, so your working folder is left
+ * untouched. No external zip tool is needed (works the same on Windows, macOS and Linux).
  */
 const fs = require('fs');
 const os = require('os');
@@ -17,9 +23,51 @@ const path = require('path');
 const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 
+function fail(msg) { console.error('\nError: ' + msg + '\n'); process.exit(1); }
+
 const root = path.resolve(__dirname, '..');
 const pluginDir = fs.readdirSync(root).find((d) => d.endsWith('.sdPlugin') && fs.statSync(path.join(root, d)).isDirectory());
-if (!pluginDir) { console.error('Could not find the *.sdPlugin folder.'); process.exit(1); }
+if (!pluginDir) fail('Could not find the *.sdPlugin folder.');
+
+const args = process.argv.slice(2);
+let binDir = null;
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--bin-dir' && args[i + 1]) binDir = path.resolve(args[++i]);
+  else fail('Unknown option "' + args[i] + '". The only option is --bin-dir <folder>.');
+}
+
+// The program file names the manifest expects, e.g. bin/steam-buttons-x86_64-pc-windows-msvc.exe.
+const manifest = JSON.parse(fs.readFileSync(path.join(root, pluginDir, 'manifest.json'), 'utf8'));
+const expected = new Set(Object.values(manifest.CodePaths || {}).map((p) => path.posix.basename(p)));
+
+// Returns [{ full, name }] for the programs to put in bin/.
+function programs() {
+  if (binDir) {
+    const found = fs.readdirSync(binDir).filter((n) => expected.has(n)).map((n) => ({ full: path.join(binDir, n), name: n }));
+    if (!found.length) fail('No plugin programs found in ' + binDir + '.');
+    const missing = [...expected].filter((n) => !found.some((f) => f.name === n));
+    if (missing.length) console.log('Note: no program for ' + missing.join(', ') + '. Those platforms will not be able to run this build.');
+    return found;
+  }
+  let host;
+  try {
+    host = /^host:\s*(\S+)/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1];
+  } catch (e) {
+    fail('Could not run "rustc". Is Rust installed? See DEVELOPMENT.md, "One-time setup".');
+  }
+  const exe = host.includes('windows') ? '.exe' : '';
+  const name = 'steam-buttons-' + host + exe;
+  if (!expected.has(name)) fail('This computer\'s Rust target is ' + host + ', but manifest.json has no program for it.\n'
+    + 'On Windows, Rust must use the MSVC toolchain: run  rustup default stable-msvc  and try again.');
+  console.log('Compiling the plugin (cargo build --release)...');
+  try {
+    execFileSync('cargo', ['build', '--release', '--locked'], { cwd: path.join(root, 'rust'), stdio: 'inherit' });
+  } catch (e) {
+    fail('The Rust build failed. The error is shown above.');
+  }
+  return [{ full: path.join(root, 'rust', 'target', 'release', 'steam-buttons' + exe), name }];
+}
+
 
 const CRC = (() => {
   const t = new Uint32Array(256);
@@ -33,7 +81,7 @@ function walk(dir, base) {
   for (const name of fs.readdirSync(dir).sort()) {
     const full = path.join(dir, name);
     const rel = base ? base + '/' + name : name;
-    if (fs.statSync(full).isDirectory()) out.push(...walk(full, rel)); else out.push({ full, rel });
+    if (fs.statSync(full).isDirectory()) out.push(...walk(full, rel)); else out.push({ full, rel, exec: rel.startsWith(pluginDir + '/bin/') });
   }
   return out;
 }
@@ -57,7 +105,7 @@ function writeZip(files, dest) {
     ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE((3 << 8) | 20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8);
     ch.writeUInt16LE(8, 10); ch.writeUInt16LE(dosTime, 12); ch.writeUInt16LE(dosDate, 14); ch.writeUInt32LE(crc, 16);
     ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28);
-    ch.writeUInt32LE(((0o100644) << 16) >>> 0, 38); ch.writeUInt32LE(offset, 42);
+    ch.writeUInt32LE(((f.exec ? 0o100755 : 0o100644) << 16) >>> 0, 38); ch.writeUInt32LE(offset, 42);
     central.push(ch, name);
     offset += 30 + name.length + comp.length;
   }
@@ -71,9 +119,10 @@ function writeZip(files, dest) {
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'steam-buttons-'));
 try {
   const staged = path.join(stage, pluginDir);
-  fs.cpSync(path.join(root, pluginDir), staged, { recursive: true, filter: (src) => path.basename(src) !== 'node_modules' });
-  console.log('Installing runtime dependencies...');
-  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: staged, stdio: 'inherit', shell: process.platform === 'win32' });
+  const bins = programs();
+  fs.cpSync(path.join(root, pluginDir), staged, { recursive: true, filter: (src) => path.basename(src) !== 'node_modules' && src !== path.join(root, pluginDir, 'bin') });
+  fs.mkdirSync(path.join(staged, 'bin'));
+  for (const b of bins) fs.copyFileSync(b.full, path.join(staged, 'bin', b.name));
 
   const files = walk(staged, pluginDir);
   const dist = path.join(root, 'dist');
@@ -82,6 +131,7 @@ try {
   writeZip(files, zip);
   const version = JSON.parse(fs.readFileSync(path.join(staged, 'manifest.json'), 'utf8')).Version;
   console.log('\nBuilt ' + path.relative(root, zip) + '  (version ' + version + ', ' + files.length + ' files, ' + Math.round(fs.statSync(zip).size / 1024) + ' KB)');
+  console.log('Programs included: ' + bins.map((b) => b.name).join(', '));
   console.log('Install it from OpenDeck\'s Plugins tab.');
 } finally {
   fs.rmSync(stage, { recursive: true, force: true });

@@ -8,10 +8,15 @@
   "Category": "Steam Buttons",
   "CategoryIcon": "imgs/category",
   "Icon": "imgs/plugin",
-  "CodePath": "plugin/index.js",
-  "Nodejs": {
-    "Version": "20",
-    "Debug": "disabled"
+  "CodePathWin": "bin/steam-buttons-x86_64-pc-windows-msvc.exe",
+  "CodePathMac": "bin/steam-buttons-aarch64-apple-darwin",
+  "CodePathLin": "bin/steam-buttons-x86_64-unknown-linux-gnu",
+  "CodePaths": {
+    "x86_64-pc-windows-msvc": "bin/steam-buttons-x86_64-pc-windows-msvc.exe",
+    "aarch64-apple-darwin": "bin/steam-buttons-aarch64-apple-darwin",
+    "x86_64-apple-darwin": "bin/steam-buttons-x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu": "bin/steam-buttons-x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu": "bin/steam-buttons-aarch64-unknown-linux-gnu"
   },
   "Software": {
     "MinimumVersion": "6.4"

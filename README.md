@@ -20,7 +20,7 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 ## Requirements
 
 - OpenDeck
-- **Node.js 20 or newer** installed on your computer (OpenDeck uses it to run this plugin)
+- Windows 10 or newer (64-bit), macOS 10.15 or newer (Apple Silicon or Intel), or Linux (x64 or ARM64). Nothing else to install: the plugin is a single small program.
 - Steam installed and signed in at least once
 
 ## Install

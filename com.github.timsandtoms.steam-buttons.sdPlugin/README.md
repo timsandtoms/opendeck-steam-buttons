@@ -4,13 +4,12 @@ One action, **Launch**. Pick a game or program from your Steam library and the b
 
 ## Requirements
 
-* OpenDeck (Windows, macOS or Linux)
-* **Node.js 20 or newer** installed on the machine (OpenDeck runs Node-based plugins with the system Node)
+* OpenDeck on Windows (64-bit), macOS (Apple Silicon or Intel) or Linux (x64 or ARM64). Nothing else to install.
 * Steam installed and signed in at least once
 
 ## Install
 
-Copy the `com.github.timsandtoms.steam-buttons.sdPlugin` folder into OpenDeck's `plugins` folder and restart OpenDeck
+Copy the `com.github.timsandtoms.steam-buttons.sdPlugin` folder from a release zip (it includes the `bin` folder with the program) into OpenDeck's `plugins` folder and restart OpenDeck
 (Linux `~/.config/opendeck/plugins/`, Windows `%appdata%\opendeck\plugins\`, macOS `~/Library/Application Support/opendeck/plugins/`),
 or use the plugin install-from-file option in OpenDeck with the supplied `.zip` / `.streamDeckPlugin`.
 

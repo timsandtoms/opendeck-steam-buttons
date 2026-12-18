@@ -1,0 +1,37 @@
+[package]
+name = "steam-buttons"
+version = "1.2.0"
+edition = "2024"
+description = "Steam Buttons - launch Steam games and programs from OpenDeck"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "steam-buttons"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+getrandom = "0.3"
+indexmap = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+miniz_oxide = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1_smol = "1"
+tokio = { version = "1", features = ["rt", "net", "time", "macros", "process", "io-util", "sync"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
+unicode-normalization = "0.1"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

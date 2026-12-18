@@ -1,4 +1,10 @@
-# Dependencies (rebuilt with npm ci)
+# Rust build output (cargo)
+rust/target/
+
+# Programs copied in by scripts/package.js
+com.github.timsandtoms.steam-buttons.sdPlugin/bin/
+
+# Leftovers from the old Node.js version
 node_modules/
 
 # Built packages (the release workflow creates these)
@@ -10,7 +16,6 @@ dist/
 
 # Logs and local secrets
 *.log
-npm-debug.log*
 .env
 
 # OS junk

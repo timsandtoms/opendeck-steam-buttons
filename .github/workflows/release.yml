@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag like v1.0.0 builds the plugin zip and attaches it to a GitHub release.
-# A tag with a suffix, like v1.1.0-beta.1, is published as a pre-release instead.
+# Pushing a tag like v1.0.0 builds the plugin for every platform, packs the zip and attaches it to a
+# GitHub release. A tag with a suffix, like v1.1.0-beta.1, is published as a pre-release instead.
 on:
   push:
     tags: ['v*']
@@ -10,38 +10,83 @@ permissions:
   contents: write
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches plugin version
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "").replace(/-.*$/, "");
+            const manifest = JSON.parse(fs.readFileSync("com.github.timsandtoms.steam-buttons.sdPlugin/manifest.json", "utf8")).Version;
+            const cargo = (/\[package\][^\[]*?\nversion\s*=\s*"([^"]*)"/.exec(fs.readFileSync("rust/Cargo.toml", "utf8")) || [])[1];
+            console.log("tag " + tag + ", manifest.json " + manifest + ", Cargo.toml " + cargo);
+            if (manifest !== tag || cargo !== tag) {
+              console.error("Version mismatch: the tag, manifest.json and rust/Cargo.toml must all be the same.");
+              process.exit(1);
+            }
+          '
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, exe: .exe }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '10.15'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          key: ${{ matrix.target }}
+      - name: Build
+        working-directory: rust
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Name the program for its platform
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "rust/target/${{ matrix.target }}/release/steam-buttons${{ matrix.exe }}" "out/steam-buttons-${{ matrix.target }}${{ matrix.exe }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
   release:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Check tag matches plugin version
-        run: |
-          node -e '
-            const fs = require("fs");
-            const dir = "com.github.timsandtoms.steam-buttons.sdPlugin";
-            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "").replace(/-.*$/, "");
-            const manifest = JSON.parse(fs.readFileSync(dir + "/manifest.json", "utf8")).Version;
-            const pkg = JSON.parse(fs.readFileSync(dir + "/package.json", "utf8")).version;
-            console.log("tag " + tag + ", manifest " + manifest + ", package.json " + pkg);
-            if (manifest !== tag || pkg !== tag) {
-              console.error("Version mismatch: the tag, manifest.json and package.json must all be the same.");
-              process.exit(1);
-            }
-          '
-      - name: Install runtime dependencies
-        working-directory: com.github.timsandtoms.steam-buttons.sdPlugin
-        run: npm ci --omit=dev
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: bins
+          merge-multiple: true
       - name: Package
-        run: zip -r com.github.timsandtoms.steam-buttons.sdPlugin.zip com.github.timsandtoms.steam-buttons.sdPlugin
+        run: node scripts/package.js --bin-dir bins
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ZIP=dist/com.github.timsandtoms.steam-buttons.sdPlugin.zip
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            gh release create "$GITHUB_REF_NAME" com.github.timsandtoms.steam-buttons.sdPlugin.zip --generate-notes --prerelease --latest=false
+            gh release create "$GITHUB_REF_NAME" "$ZIP" --generate-notes --prerelease --latest=false
           else
-            gh release create "$GITHUB_REF_NAME" com.github.timsandtoms.steam-buttons.sdPlugin.zip --generate-notes --latest
+            gh release create "$GITHUB_REF_NAME" "$ZIP" --generate-notes --latest
           fi
