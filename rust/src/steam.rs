@@ -200,7 +200,26 @@ fn find_user(root: &Path) -> Option<User> {
         .filter(|d| crate::js::is_digits(d, 1, 64) && d != "0" && is_dir(&userdata.join(d)))
         .collect();
     let mut best: Option<(f64, String, String, String)> = None;
-    if let Ok(v) = vdf::read_text_file(&root.join("config").join("loginusers.vdf")) {
+    // On Windows, Steam's registry names the signed-in account, so loginusers.vdf (account names
+    // and sign-in data) is never opened there: antivirus behaviour rules treat an unknown program
+    // reading it as a password stealer.
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let active = winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Valve\Steam\ActiveProcess")
+            .and_then(|k| k.get_value::<u32, _>("ActiveUser"))
+            .unwrap_or(0)
+            .to_string();
+        if dirs.contains(&active) {
+            best = Some((0.0, active, String::new(), String::new()));
+        }
+    }
+    #[cfg(windows)]
+    let login_users: Result<Kv, vdf::VdfError> = Err(vdf::VdfError(String::new()));
+    #[cfg(not(windows))]
+    let login_users = vdf::read_text_file(&root.join("config").join("loginusers.vdf"));
+    if let Ok(v) = login_users {
         if let Some(users) = v.ci("users") {
             for (sid, u) in users.entries() {
                 if !crate::js::is_digits(sid, 17, 17) {
@@ -217,18 +236,30 @@ fn find_user(root: &Path) -> Option<User> {
         }
     }
     let (account_id, name) = match best {
-        Some((_, a, _, n)) => (a, n),
+        Some((_, a, _, n)) if !n.is_empty() => (a, n),
+        Some((_, a, _, _)) => {
+            let n = persona_name(&userdata.join(&a));
+            (a, n)
+        }
         None => {
             if dirs.is_empty() {
                 return None;
             }
             let lc = |d: &String| mtime(&userdata.join(d).join("config").join("localconfig.vdf"));
             dirs.sort_by(|a, b| lc(b).partial_cmp(&lc(a)).unwrap_or(std::cmp::Ordering::Equal));
-            (dirs[0].clone(), String::new())
+            let n = persona_name(&userdata.join(&dirs[0]));
+            (dirs[0].clone(), n)
         }
     };
     let dir = userdata.join(&account_id);
     Some(User { account_id, name, dir })
+}
+
+/// The account's display name as saved in its own localconfig.vdf ("" if not found).
+fn persona_name(user_dir: &Path) -> String {
+    vdf::read_text_file(&user_dir.join("config").join("localconfig.vdf"))
+        .map(|v| text_of(v.ci_path(&["UserLocalConfigStore", "friends", "PersonaName"])))
+        .unwrap_or_default()
 }
 
 fn library_folders(root: &Path) -> Vec<PathBuf> {

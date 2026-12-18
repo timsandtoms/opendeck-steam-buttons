@@ -21,9 +21,50 @@ async fn run(cmd: &str, args: &[&str], timeout: Duration) -> bool {
     }
 }
 
+/// Windows: asks the shell directly (ShellExecuteW, what a double-click uses) instead of starting
+/// rundll32.exe or explorer.exe. Antivirus behaviour rules flag unknown programs that launch
+/// those helpers, and this is also quicker.
+#[cfg(windows)]
+mod shell {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(hwnd: *mut c_void, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+    }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
+        fn CoUninitialize();
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn open(url: &str) -> bool {
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+        const SW_SHOWNORMAL: i32 = 1;
+        let op = wide("open");
+        let file = wide(url);
+        // SAFETY: plain Win32 calls with NUL-terminated UTF-16 strings that outlive the calls.
+        unsafe {
+            let hr = CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            let r = ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+            if hr >= 0 {
+                CoUninitialize();
+            }
+            r > 32
+        }
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
 fn commands_for(url: &str) -> Vec<(&'static str, Vec<&str>)> {
     if cfg!(windows) {
-        vec![("rundll32.exe", vec!["url.dll,FileProtocolHandler", url]), ("explorer.exe", vec![url])]
+        vec![]
     } else if cfg!(target_os = "macos") {
         vec![("open", vec![url])]
     } else {
@@ -42,6 +83,12 @@ pub async fn open_steam_url(url: &str) -> bool {
         println!("[dry-run] open {url}");
         return true;
     }
+    #[cfg(windows)]
+    {
+        let url = url.to_string();
+        return tokio::task::spawn_blocking(move || shell::open(&url)).await.unwrap_or(false);
+    }
+    #[allow(unreachable_code)]
     for (cmd, args) in commands_for(url) {
         if run(cmd, &args, Duration::from_millis(4000)).await {
             return true;
