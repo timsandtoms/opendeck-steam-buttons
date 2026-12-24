@@ -6,14 +6,15 @@ on:
   push:
     tags: ['v*']
 
+# Only the last job, which publishes, may change anything in the repository.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check tag matches plugin version
         run: |
           node -e '
@@ -43,7 +44,7 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '10.15'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -59,7 +60,7 @@ jobs:
         run: |
           mkdir -p out
           cp "rust/target/${{ matrix.target }}/release/steam-buttons${{ matrix.exe }}" "out/steam-buttons-${{ matrix.target }}${{ matrix.exe }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bin-${{ matrix.target }}
           path: out/*
@@ -68,12 +69,14 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
-      - uses: actions/download-artifact@v4
+          node-version: 24
+      - uses: actions/download-artifact@v8
         with:
           pattern: bin-*
           path: bins

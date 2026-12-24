@@ -85,12 +85,17 @@ Push the same way. When the beta is good, run `node scripts/release.js current` 
 
 ### If something goes wrong
 
-- **Made a release commit and tag but haven't pushed yet, and want to undo:**
-```
+- **Made a tag but haven't pushed it yet, and want to undo:** first delete the tag, using the one you actually made:
+  ```
   git tag -d v1.1.0
-  git reset --hard HEAD~1
-```
-  (Use the tag you actually made. `git reset --hard` throws away the release commit, so only do this before pushing.)
+  ```
+  Then look at what `release.js` printed:
+  - **"Files already at … no version commit needed"** (usual for `beta` and `current`): you're done. There is no release commit, so don't undo anything else.
+  - **Otherwise** it also made a commit. Run `git log -1 --oneline`. Only if that shows the "Release v…" commit you just made, remove it:
+    ```
+    git reset --hard HEAD~1
+    ```
+    This throws away the newest commit, whatever it is, so never run it if you see another commit there or have already pushed.
 - **"The tag … already exists":** tags are never reused. Pick a higher version.
 - **Release run failed with "Version mismatch":** the tag doesn't match the version in `manifest.json` / `rust/Cargo.toml`. That only happens if you tag by hand; use the script instead.
 - **A Release run failed while building one platform:** click the failed job on the Actions page to read the error. Nothing is published unless every platform builds.
