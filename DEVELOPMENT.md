@@ -94,4 +94,5 @@ Push the same way. When the beta is good, run `node scripts/release.js current` 
 - **"The tag … already exists":** tags are never reused. Pick a higher version.
 - **Release run failed with "Version mismatch":** the tag doesn't match the version in `manifest.json` / `rust/Cargo.toml`. That only happens if you tag by hand; use the script instead.
 - **A Release run failed while building one platform:** click the failed job on the Actions page to read the error. Nothing is published unless every platform builds.
-- **A Release run failed for another reason:** fix and commit the problem, delete the tag on GitHub and on your computer (`git tag -d vX.Y.Z`), then run `node scripts/release.js current` and push again. Don't use the **Re-run** button after deleting a tag; it replays the old run and fails.
+- **A Release run failed because of GitHub or the network** (a timeout or a failed download, for example): open the failed run on the Actions page and choose **Re-run jobs → Re-run failed jobs**. It builds the same tag again.
+- **A Release run failed because of the code:** re-running won't help, because the tag still points at the old code. Fix and commit the problem, then release the next version: `node scripts/release.js patch`, or `node scripts/release.js beta` if it was a beta. Never delete or move the failed tag; it stays without a release, which is fine.
