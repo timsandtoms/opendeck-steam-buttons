@@ -27,7 +27,7 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 
 Install **Steam Buttons** from OpenDeck's plugin list.
 
-Or download `com.github.timsandtoms.steam-buttons.sdPlugin.zip` from the [latest release](https://github.com/timsandtoms/steam-buttons/releases/latest) and install it from OpenDeck's Plugins tab.
+Or download `com.github.timsandtoms.steam-buttons.sdPlugin.zip` from the [latest release](https://github.com/timsandtoms/opendeck-steam-buttons/releases/latest) and install it from OpenDeck's Plugins tab.
 
 ## Getting started
 
@@ -55,10 +55,10 @@ The plugin reads your Steam library from the files on your computer. It only goe
 - **Launch options are ignored**: Steam decides whether to honour options passed this way, and some games ignore them.
 - **An owned game is missing from the list**: Steam only mentions some uninstalled games in its local files. Press Rescan (↻), or add the game with **Custom** by typing its AppID.
 
-Full details on every control are in the [plugin guide](https://github.com/timsandtoms/steam-buttons/blob/main/com.github.timsandtoms.steam-buttons.sdPlugin/README.md).
+Full details on every control are in the [plugin guide](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/com.github.timsandtoms.steam-buttons.sdPlugin/README.md).
 
 ## License
 
-[MIT](https://github.com/timsandtoms/steam-buttons/blob/main/LICENSE)
+[MIT](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/LICENSE)
 
 Not affiliated with or endorsed by Valve. Steam is a trademark of Valve Corporation.
