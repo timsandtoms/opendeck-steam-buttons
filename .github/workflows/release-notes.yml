@@ -1,0 +1,36 @@
+name: Update release notes
+
+# Copies the entries in CHANGELOG.md to the releases that already exist. Start it by hand from the Actions
+# page. New releases get their notes from release.yml; this is for older ones, and for corrections.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'preview only shows what would change; publish saves it'
+        type: choice
+        options: [preview, publish]
+        default: preview
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Compare CHANGELOG.md with the releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [[ "$MODE" == publish ]]; then
+            node scripts/changelog.js update --publish
+          else
+            node scripts/changelog.js update
+          fi

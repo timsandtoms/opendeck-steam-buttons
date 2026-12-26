@@ -1,7 +1,8 @@
 name: Release
 
 # Pushing a tag like v1.0.0 builds the plugin for every platform, packs the zip and attaches it to a
-# GitHub release. A tag with a suffix, like v1.1.0-beta.1, is published as a pre-release instead.
+# GitHub release, with its entry in CHANGELOG.md as the notes. A tag with a suffix, like v1.1.0-beta.1,
+# is published as a pre-release instead.
 on:
   push:
     tags: ['v*']
@@ -28,6 +29,8 @@ jobs:
               process.exit(1);
             }
           '
+      - name: Check the changelog has an entry for this release
+        run: node scripts/changelog.js "$GITHUB_REF_NAME"
 
   build:
     needs: check
@@ -88,8 +91,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ZIP=dist/com.github.timsandtoms.steam-buttons.sdPlugin.zip
+          node scripts/changelog.js "$GITHUB_REF_NAME" > notes.md
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            gh release create "$GITHUB_REF_NAME" "$ZIP" --generate-notes --prerelease --latest=false
+            gh release create "$GITHUB_REF_NAME" "$ZIP" --title "$GITHUB_REF_NAME" --notes-file notes.md --prerelease --latest=false
           else
-            gh release create "$GITHUB_REF_NAME" "$ZIP" --generate-notes --latest
+            gh release create "$GITHUB_REF_NAME" "$ZIP" --title "$GITHUB_REF_NAME" --notes-file notes.md --latest
           fi

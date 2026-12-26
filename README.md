@@ -29,6 +29,8 @@ Install **Steam Buttons** from OpenDeck's plugin list.
 
 Or download `com.github.timsandtoms.steam-buttons.sdPlugin.zip` from the [latest release](https://github.com/timsandtoms/opendeck-steam-buttons/releases/latest) and install it from OpenDeck's Plugins tab.
 
+See the [changelog](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/CHANGELOG.md) for what's new in each version.
+
 ## Getting started
 
 1. Drag **Steam Buttons → Launch** onto a key.

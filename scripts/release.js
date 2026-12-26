@@ -12,17 +12,21 @@
  * Beta (pre-release) builds: add "-beta" to bump the version and tag vX.Y.Z-beta.1, or use plain
  * "beta" to tag the next beta of the version already in the files (vX.Y.Z-beta.2, ...).
  *   node scripts/release.js minor-beta   1.0.0 -> 1.1.0 files, tag v1.1.0-beta.1
- *   node scripts/release.js beta         tag v1.1.0-beta.2 (no file changes)
+ *   node scripts/release.js beta         tag v1.1.0-beta.2 (only the changelog changes)
  * GitHub publishes a tag containing "-beta" as a *pre-release*: it is downloadable from the Releases
  * page but is never GitHub's "latest release", which is what the OpenDeck plugin list follows.
  * When it's ready, run "current" to tag the final vX.Y.Z.
  *
- * Updates manifest.json, rust/Cargo.toml and rust/Cargo.lock, commits as "Release vX.Y.Z",
+ * The release's notes come from CHANGELOG.md: its "## Unreleased" heading becomes "## vX.Y.Z (date)".
+ * Without an entry there, nothing is changed and no tag is made.
+ *
+ * Updates CHANGELOG.md, manifest.json, rust/Cargo.toml and rust/Cargo.lock, commits as "Release vX.Y.Z",
  * and creates the annotated tag vX.Y.Z. It does not push; run `git push --follow-tags` after.
  */
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const changelog = require('./changelog.js');
 
 const root = path.resolve(__dirname, '..');
 const plugin = fs.readdirSync(root).find((d) => d.endsWith('.sdPlugin') && fs.statSync(path.join(root, d)).isDirectory());
@@ -74,6 +78,24 @@ if (beta) {
 }
 if (git('tag', '--list', tag)) fail('The tag ' + tag + ' already exists. Tags are never reused; pick a higher version.');
 
+// CHANGELOG.md: the unreleased changes become this release's entry, unless it already has one.
+let changelogText = fs.readFileSync(changelog.file, 'utf8');
+let notes;
+try {
+  const find = (name) => changelog.parse(changelogText).find((e) => e.tag === name);
+  if (!find(tag)) {
+    if (!changelog.hasText(find('Unreleased'))) {
+      fail('CHANGELOG.md says nothing about ' + tag + '. Write what changed under "## Unreleased", commit that, then run this again.' +
+        (beta ? '' : '\nFor a stable release, include everything since the last stable release, also what was already in a beta.'));
+    }
+    const now = new Date();
+    const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    changelogText = changelogText.replace(/^## Unreleased[ \t]*(?=\r?$)/m, '## Unreleased\n\n## ' + tag + ' (' + date + ')');
+  }
+  notes = changelog.notes(changelog.parse(changelogText), tag, changelog.repoName());
+} catch (e) { fail(e.message); }
+fs.writeFileSync(changelog.file, changelogText);
+
 // manifest.json: edit just the one line so the file's formatting is untouched.
 fs.writeFileSync(manifestPath, manifestText.replace(versionLine, '$1' + version + '$3'));
 
@@ -86,10 +108,16 @@ function replaceOnce(file, re, label) {
 replaceOnce(cargoPath, /(\[package\][^\[]*?\nversion\s*=\s*")[^"]*(")/, 'the package');
 replaceOnce(lockPath, /(\nname = "steam-buttons"\nversion = ")[^"]*(")/, 'steam-buttons');
 
-git('add', manifestPath, cargoPath, lockPath);
+git('add', changelog.file, manifestPath, cargoPath, lockPath);
 if (git('status', '--porcelain')) git('commit', '-m', 'Release ' + tag);
-else console.log('Files already at ' + version + '; no version commit needed.');
+else console.log('Files already at ' + version + '; no release commit needed.');
 git('tag', '-a', tag, '-m', 'Release ' + tag);
 
-console.log('\nCreated tag ' + tag + (beta ? ' (a pre-release; it will not become the latest release)' : '') + ' (version ' + version + ').');
+console.log('\nThe release will show these notes:\n\n' + notes.replace(/^(?=.)/gm, '  '));
+console.log('Created tag ' + tag + (beta ? ' (a pre-release; it will not become the latest release)' : '') + ' (version ' + version + ').');
+const before = changelog.parse(changelogText);
+if (!beta && before[before.findIndex((e) => e.tag === tag) + 1]?.tag.includes('-beta.')) {
+  console.log('This version had betas. Check that the notes above also include what was new in those.');
+}
+console.log('Read the notes above first. To change them, undo this tag as DEVELOPMENT.md explains.');
 console.log('Next: push it to GitHub with   git push --follow-tags   (or run the "Release: push" task in VS Code).\n');
