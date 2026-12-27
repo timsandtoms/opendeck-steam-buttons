@@ -8,6 +8,7 @@ What changed in each release of Steam Buttons, newest first.
 
 - Pressing a **Launch Recent** key always launches the game it shows.
 - The plugin's **Settings** are in groups, and explain which buttons a change affects.
+- The user guide covers all five actions and every setting, and is easier to look things up in.
 
 ### Fixed
 
