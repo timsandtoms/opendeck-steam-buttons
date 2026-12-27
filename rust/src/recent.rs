@@ -103,18 +103,17 @@ impl RecentTracker {
         self.timer.borrow().is_some()
     }
 
-    /// A title was just launched from one of our buttons.
-    pub async fn note_launch(&self, key: &str) -> bool {
+    /// A title was just launched from one of our buttons: the next `refresh` counts it as played now.
+    pub fn note_launch(&self, key: &str) {
+        // A game added by its AppID ("c220") has the same play times as one from the library ("s220").
+        let key = key.strip_prefix('c').map_or(key.to_string(), |id| format!("s{id}"));
         let t = ((self.now)() / 1000.0).floor();
-        {
-            let mut l = self.launched.borrow_mut();
-            if let Some(slot) = l.iter_mut().find(|(k, _)| k == key) {
-                slot.1 = t;
-            } else {
-                l.push((key.to_string(), t));
-            }
+        let mut l = self.launched.borrow_mut();
+        if let Some(slot) = l.iter_mut().find(|(k, _)| *k == key) {
+            slot.1 = t;
+        } else {
+            l.push((key, t));
         }
-        self.refresh(false).await
     }
 
     /// Re-reads play times if anything changed (or always, with force). True if the list changed.
@@ -252,7 +251,8 @@ mod tests {
             assert_eq!(keys(&t), ["s20", "s30"]);
             assert!(!t.refresh(false).await); // nothing changed
             // Launched from a button: counts as played now.
-            assert!(t.note_launch("s10").await);
+            t.note_launch("c10");
+            assert!(t.refresh(false).await);
             assert_eq!(keys(&t), ["s10", "s20"]);
             // Steam says a game is running.
             *t.running_override.borrow_mut() = Some(Box::new(|| 30));

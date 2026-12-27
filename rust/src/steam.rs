@@ -579,6 +579,13 @@ impl ArtFinder {
         }
     }
 
+    /// Looks at the folders again next time (files may have been added).
+    pub fn forget(&self) {
+        *self.flat.borrow_mut() = None;
+        *self.grid.borrow_mut() = None;
+        self.dims.borrow_mut().clear();
+    }
+
     fn in_flat(&self, name: &str) -> bool {
         let mut f = self.flat.borrow_mut();
         f.get_or_insert_with(|| readdir(&self.cache_dir).into_iter().collect()).contains(name)

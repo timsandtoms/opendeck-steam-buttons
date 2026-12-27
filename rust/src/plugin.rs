@@ -35,6 +35,10 @@ const POOL_DISPLAY: &str = "com.github.timsandtoms.steam-buttons.pool-display";
 const PROVIDERS: [&str; 4] = [RECENT_ACTION, FRIENDS_ACTION, POOL_KNOB, POOL_DISPLAY];
 const RECENT_MAX: usize = 50;
 const BUILT_IN_STYLES: [&str; 3] = ["cover", "fit", "icon"];
+/// When a key has no artwork to show, how long to wait before each time it is looked for again.
+const ARTWORK_RETRY_MS: [u64; 4] = if cfg!(test) { [100; 4] } else { [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000] };
+/// After a device was plugged in or out, how long to wait before each time the pictures are sent again.
+const DEVICE_REDRAW_MS: [u64; 3] = if cfg!(test) { [20; 3] } else { [1000, 3000, 6000] };
 
 fn is_provider(action: &str) -> bool {
     PROVIDERS.contains(&action)
@@ -95,10 +99,14 @@ struct KeyCtx {
     visible: bool,
     /// Its inspector is showing: dynamic keys hold still while it is.
     panel_open: bool,
-    /// The game held while the inspector is open (None: not holding).
+    /// The game held while the inspector is open (None: not holding; Some(None): there was none yet).
     held: Option<Option<DynGame>>,
     /// Dynamic keys: (game key, picture signature) on the key now.
     shown: Option<(String, String)>,
+    /// Dynamic keys: counts the pictures made, so that a slow one can't replace a newer one.
+    draws: u64,
+    /// Dynamic keys: a game is shown, but no artwork was found for it.
+    blank: bool,
     /// The title last set (None: never set).
     title: Option<Option<String>>,
     friend_who: Value,
@@ -106,6 +114,24 @@ struct KeyCtx {
 }
 
 impl KeyCtx {
+    fn new(serial: u64, action: String, settings: Value, visible: bool) -> Self {
+        KeyCtx {
+            serial,
+            action,
+            settings,
+            applied_icon: None,
+            visible,
+            panel_open: false,
+            held: None,
+            shown: None,
+            draws: 0,
+            blank: false,
+            title: None,
+            friend_who: Value::Null,
+            friend_idle: Value::Null,
+        }
+    }
+
     fn sel_key(&self) -> String {
         text(js::path(&self.settings, &["selected", "key"]))
     }
@@ -195,6 +221,8 @@ pub struct App {
     avatar_icons: RefCell<Lru<String>>,
     prices: RefCell<HashMap<String, PriceState>>,
     panel_context: RefCell<Option<String>>,
+    /// Counts devices coming and going.
+    device_changes: Cell<u64>,
 }
 
 impl App {
@@ -293,6 +321,7 @@ impl App {
                 avatar_icons: RefCell::new(Lru::new()),
                 prices: RefCell::new(HashMap::new()),
                 panel_context: RefCell::new(None),
+                device_changes: Cell::new(0),
             }
         })
     }
@@ -396,8 +425,12 @@ impl App {
                     let n = games.len();
                     let ms = meta["scanMs"].clone();
                     let payload = json!({ "games": games.iter().map(|g| g.public()).collect::<Vec<_>>(), "meta": meta });
-                    *me.library.borrow_mut() = LibState { key: path.clone(), data: Some(payload.clone()), ctx, games, at: t0 };
+                    let old = me.library.replace(LibState { key: path.clone(), data: Some(payload.clone()), ctx, games, at: t0 });
+                    me.default_icons.borrow_mut().clear();
                     me.log(&format!("Scanned Steam library: {n} entries in {ms} ms"));
+                    if old.data.is_some() {
+                        me.redraw_dynamic(); // names and artwork may have changed
+                    }
                     let mut p = payload;
                     p["cached"] = json!(false);
                     Ok(p)
@@ -413,6 +446,12 @@ impl App {
         .shared();
         *self.scanning.borrow_mut() = Some((key, job.clone()));
         job.await
+    }
+
+    /// Scans the library if that wasn't done yet.
+    async fn ensure_library(self: &Rc<Self>) {
+        self.global_ready().await;
+        let _ = self.get_library(&self.steam_path(), false).await;
     }
 
     /// Custom AppIDs the user typed in (not part of the scan cache).
@@ -508,12 +547,19 @@ impl App {
             return;
         };
         self.open_url_for_key(&context, &url).await;
-        // Launch Recent keys move a game launched here to the top straight away.
-        let key = text(js::path(&settings, &["selected", "key"]));
-        if !key.is_empty() && !self.dynamic_contexts(RECENT_ACTION).is_empty() {
+        self.note_launch(&text(js::path(&settings, &["selected", "key"])));
+    }
+
+    /// Launch Recent keys move a game launched from any of this plugin's keys to the top straight away.
+    fn note_launch(&self, key: &str) {
+        if key.is_empty() {
+            return;
+        }
+        self.recent.note_launch(key);
+        if self.recent.running_now() {
             let recent = self.recent.clone();
             Self::spawn(async move {
-                recent.note_launch(&key).await;
+                recent.refresh(false).await;
             });
         }
     }
@@ -555,14 +601,20 @@ impl App {
     }
 
     /// A game's default icon (the default style, made here), or "" when it has no artwork.
-    async fn default_icon(&self, key: &str, style: &str) -> String {
+    async fn default_icon(self: &Rc<Self>, key: &str, style: &str) -> String {
         let style = if BUILT_IN_STYLES.contains(&style) { style.to_string() } else { self.default_style() };
         let ck = format!("{key}|{style}");
         if let Some(hit) = self.default_icons.borrow().get(&ck) {
             return hit.clone();
         }
+        if self.art.game(key).is_none() {
+            self.ensure_library().await; // a pool's key can be on screen before anything needed the library
+        }
         let r = self.art.resolve(key, if style == "icon" { "icon" } else { "portrait" }).await;
         let icon = r.and_then(|r| make_key_icon(&r.data, &r.mime, &style)).unwrap_or_default();
+        if icon.is_empty() {
+            return icon; // not remembered: the artwork may turn up later
+        }
         let mut cache = self.default_icons.borrow_mut();
         if cache.len() > 200 {
             cache.pop_oldest();
@@ -602,7 +654,7 @@ impl App {
     }
 
     /// What any key shows for a game: its saved icon, else the default-style icon.
-    async fn game_icon(&self, key: &str) -> String {
+    async fn game_icon(self: &Rc<Self>, key: &str) -> String {
         if let Some(id) = icon_id(key) {
             if self.store.borrow_mut().has(&id) {
                 let icon = self.stored_icon(&id);
@@ -681,6 +733,9 @@ impl App {
                 } else if self.is_custom_icon(&settings) {
                     let style = self.default_style();
                     let icon = self.default_icon(&sel_key, &style).await;
+                    if icon.is_empty() {
+                        continue; // no artwork to be had right now: better the old icon than none
+                    }
                     s["iconStyle"] = json!(style);
                     s["icon"] = json!(icon);
                 } else {
@@ -796,7 +851,15 @@ impl App {
             if c.panel_open { c.held.clone() } else { None }
         };
         match held {
-            Some(h) => h,
+            Some(Some(game)) => Some(game),
+            Some(None) => {
+                // The panel opened before there was a game to hold: hold the first one that turns up.
+                let game = self.entry(context);
+                if let (Some(c), Some(_)) = (self.contexts.borrow_mut().get_mut(context), &game) {
+                    c.held = Some(game.clone());
+                }
+                game
+            }
             None => self.entry(context),
         }
     }
@@ -819,14 +882,14 @@ impl App {
         Look { key: String::new(), sig: String::new(), load: Load::Empty }
     }
 
-    async fn load_look(&self, load: Load) -> String {
+    async fn load_look(self: &Rc<Self>, load: &Load) -> String {
         match load {
             Load::Empty => String::new(),
-            Load::Avatar(url) => self.avatar_icon(&url).await,
+            Load::Avatar(url) => self.avatar_icon(url).await,
             Load::Game { key, badge } => {
-                let icon = self.game_icon(&key).await;
+                let icon = self.game_icon(key).await;
                 match badge {
-                    Some(lines) if !icon.is_empty() => add_badge(&icon, &lines),
+                    Some(lines) if !icon.is_empty() => add_badge(&icon, lines),
                     _ => icon,
                 }
             }
@@ -844,27 +907,87 @@ impl App {
             let needs = force || c.shown.as_ref().is_none_or(|s| s.1 != look.sig);
             if needs {
                 c.shown = Some((look.key.clone(), look.sig.clone()));
+                c.draws += 1;
             }
-            needs.then_some(c.serial)
+            needs.then_some((c.serial, c.draws))
         };
         match needs_image {
-            Some(serial) => {
+            Some(draw) => {
                 let me = self.clone();
                 let context = context.to_string();
                 Self::spawn(async move {
-                    let sig = look.sig.clone();
-                    let icon = me.load_look(look.load).await;
-                    let still = me.contexts.borrow().get(&context).is_some_and(|c| c.serial == serial && c.shown.as_ref().is_some_and(|s| s.1 == sig));
-                    if !still {
+                    let current = || me.contexts.borrow().get(&context).is_some_and(|c| (c.serial, c.draws) == draw);
+                    let icon = me.load_look(&look.load).await;
+                    if !current() {
                         return; // changed meanwhile
+                    }
+                    let blank = icon.is_empty() && game.is_some();
+                    if let Some(c) = me.contexts.borrow_mut().get_mut(&context) {
+                        c.blank = blank;
                     }
                     let payload = if icon.is_empty() { json!({ "target": 0 }) } else { json!({ "image": icon, "target": 0 }) };
                     me.send(json!({ "event": "setImage", "context": context, "payload": payload }));
                     me.render_title(&context, &action, game.as_ref(), force);
+                    if !icon.is_empty() || matches!(look.load, Load::Empty) {
+                        return;
+                    }
+                    // Steam may still be downloading the artwork, or the computer isn't online yet.
+                    if let Some(g) = &game {
+                        me.log(&format!("No artwork found for \"{}\" ({}) yet; the plugin will look again later", g.name, g.key));
+                    }
+                    for wait in ARTWORK_RETRY_MS {
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                        if !current() {
+                            return;
+                        }
+                        me.art.forget_missing(Some(&look.key));
+                        let icon = me.load_look(&look.load).await;
+                        if !icon.is_empty() {
+                            if current() {
+                                me.render_dynamic(&context, true);
+                            }
+                            return;
+                        }
+                    }
                 });
             }
             None => self.render_title(context, &action, game.as_ref(), force),
         }
+    }
+
+    /// Draws every key that chooses its own game again.
+    fn redraw_dynamic(self: &Rc<Self>) {
+        for action in PROVIDERS {
+            for k in self.dynamic_contexts(action) {
+                self.render_dynamic(&k, true);
+            }
+        }
+    }
+
+    /*
+     * When a device is plugged in or out, OpenDeck draws the keys of every device again, but from
+     * the copy of the profile it loaded earlier, without the pictures that were set since. Those
+     * keys would show the action's own picture until something changes them. The plugin only hears
+     * about the new device's keys (willAppear), so it sends the pictures of all keys again. A few
+     * times, because OpenDeck misses a picture that arrives before it has drawn the key.
+     */
+    fn on_devices_changed(self: &Rc<Self>) {
+        let change = self.device_changes.get() + 1;
+        self.device_changes.set(change);
+        let me = self.clone();
+        Self::spawn(async move {
+            for wait in DEVICE_REDRAW_MS {
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                if me.device_changes.get() != change {
+                    return; // another device came or went: its own round follows
+                }
+                let launch: Vec<String> = me.contexts.borrow().iter().filter(|(_, c)| c.action == LAUNCH_ACTION).map(|(k, _)| k.clone()).collect();
+                for context in launch {
+                    me.apply_icon(&context, true);
+                }
+                me.redraw_dynamic();
+            }
+        });
     }
 
     /// The title is only touched when "Show the game's name" is on (or was just turned off), so a
@@ -896,30 +1019,19 @@ impl App {
     }
 
     async fn on_dynamic_key_down(self: &Rc<Self>, context: &str, action: &str) {
-        if action == RECENT_ACTION {
+        // What the key shows is what it launches, even if the list has changed this very moment.
+        let mut game = self.dynamic_game(context);
+        if game.is_none() && action == RECENT_ACTION {
             self.recent.refresh(false).await;
+            game = self.dynamic_game(context);
         }
-        let game = self.dynamic_game(context);
         if action == FRIENDS_ACTION {
             if let Some(g) = &game {
                 self.friends_open(context, g).await;
                 return;
             }
         }
-        let url = game.as_ref().and_then(|g| g.url(&self.default_method()));
-        let Some(url) = url else {
-            self.send(json!({ "event": "showAlert", "context": context }));
-            return;
-        };
-        self.open_url_for_key(context, &url).await;
-        if action == RECENT_ACTION {
-            if let Some(g) = game {
-                let recent = self.recent.clone();
-                Self::spawn(async move {
-                    recent.note_launch(&g.key).await;
-                });
-            }
-        }
+        self.launch_game(context, game).await;
     }
 
     /// The inspector of a dynamic key opened: hold the key on its current game.
@@ -958,10 +1070,14 @@ impl App {
     }
 
     /// What the dynamic key's inspector needs: the game it shows and that game's icon settings.
-    async fn slot_state(&self, context: &str) -> Value {
+    async fn slot_state(self: &Rc<Self>, context: &str) -> Value {
         let game = self.dynamic_game(context);
+        let blank = self.contexts.borrow().get(context).is_some_and(|c| c.blank);
         let mut icon = Value::Null;
         if let Some(g) = &game {
+            if blank {
+                self.art.forget_missing(Some(&g.key)); // someone is looking at it: try again now
+            }
             icon = match self.stored_icon_settings(&g.key) {
                 Some(v) => v,
                 None => {
@@ -969,6 +1085,9 @@ impl App {
                     json!({ "iconStyle": style, "icon": self.default_icon(&g.key, &style).await })
                 }
             };
+            if blank && truthy(icon.get("icon")) {
+                self.render_dynamic(context, true); // found this time, so the key gets it too
+            }
         }
         let (action, held) = self.contexts.borrow().get(context).map(|c| (c.action.clone(), c.panel_open)).unwrap_or_default();
         let mut out = json!({ "event": "slotState", "game": game.as_ref().map(|g| g.json()), "iconSettings": icon, "held": held });
@@ -1084,11 +1203,13 @@ impl App {
     }
 
     async fn launch_game(&self, context: &str, game: Option<DynGame>) {
-        let Some(url) = game.and_then(|g| g.url(&self.default_method())) else {
+        let url = game.as_ref().and_then(|g| g.url(&self.default_method()));
+        let (Some(game), Some(url)) = (game, url) else {
             self.send(json!({ "event": "showAlert", "context": context }));
             return;
         };
         self.open_url_for_key(context, &url).await;
+        self.note_launch(&game.key);
     }
 
     /// What turning one way does: settings.cw (clockwise, positive ticks) and settings.ccw
@@ -1218,11 +1339,9 @@ impl App {
     fn refresh_owned(self: &Rc<Self>) {
         let me = self.clone();
         Self::spawn(async move {
-            let before = me.owned_apps.borrow().len();
             let owned = me.friends.owned().await;
-            let after = owned.len();
-            *me.owned_apps.borrow_mut() = owned;
-            if after != before {
+            let before = me.owned_apps.replace(owned.clone());
+            if owned != before {
                 me.friends.changed();
             }
         });
@@ -1438,11 +1557,7 @@ impl App {
     /// Owned games launch; others open their store page (in Steam, or the browser if chosen).
     async fn friends_open(&self, context: &str, game: &DynGame) {
         if game.owned.unwrap_or(false) || game.kind == "nonsteam" {
-            let Some(url) = game.url(&self.default_method()) else {
-                self.send(json!({ "event": "showAlert", "context": context }));
-                return;
-            };
-            self.open_url_for_key(context, &url).await;
+            self.launch_game(context, Some(game.clone())).await;
             return;
         }
         if !js::is_digits(&game.id, 1, 10) {
@@ -1480,7 +1595,12 @@ impl App {
         self.global_seen.set(true);
         self.global_arrived.set(true);
         self.global_notify.notify_waiters();
-        self.art.allow_cdn.set(global.get("cdn") != Some(&Value::Bool(false)));
+        let online = global.get("cdn") != Some(&Value::Bool(false));
+        if online && !self.art.allow_cdn.replace(online) {
+            self.art.forget_missing(None); // "Look up missing artwork online" was just turned on
+            self.redraw_dynamic();
+        }
+        self.art.allow_cdn.set(online);
         if !self.store_moving.get() && resolve(&self.icon_dir()) != resolve(&self.store.borrow().dir) {
             let dir = self.icon_dir();
             self.store.borrow_mut().change_dir(&dir, false);
@@ -1517,20 +1637,13 @@ impl App {
             }
         }
         if field(&before, "steamPath") != field(&global, "steamPath") {
-            self.default_icons.borrow_mut().clear();
             let me = self.clone();
             Self::spawn(async move {
                 me.recent.refresh(true).await;
-                for k in me.dynamic_contexts(RECENT_ACTION) {
-                    me.render_dynamic(&k, true);
-                }
+                me.redraw_dynamic();
             });
         } else if restyle {
-            for action in PROVIDERS {
-                for k in self.dynamic_contexts(action) {
-                    self.render_dynamic(&k, true);
-                }
-            }
+            self.redraw_dynamic();
         }
     }
 
@@ -1600,12 +1713,10 @@ impl App {
                 self.to_inspector(msg, json!({ "event": "custom", "id": game.id, "name": name, "hasArt": has_art }));
             }
             "customInUse" => {
-                let mut ids: Vec<String> = Vec::new();
-                for v in self.custom_in_use.borrow().values() {
-                    if !ids.contains(v) {
-                        ids.push(v.clone());
-                    }
-                }
+                let mut ids: Vec<String> = self.custom_in_use.borrow().values().cloned().collect();
+                ids.extend(self.all_pools().iter().flat_map(|p| &p.items).filter_map(|g| g.key.strip_prefix('c').map(String::from)));
+                ids.sort();
+                ids.dedup();
                 self.to_inspector(msg, json!({ "event": "customInUse", "ids": ids }));
             }
             "sgdbGame" => {
@@ -1771,22 +1882,7 @@ impl App {
         {
             let mut contexts = self.contexts.borrow_mut();
             let (panel_open, held) = contexts.get(&context).map(|p| (p.panel_open, p.held.clone())).unwrap_or((false, None));
-            contexts.insert(
-                context.clone(),
-                KeyCtx {
-                    serial,
-                    action: action.clone(),
-                    settings: settings.clone(),
-                    applied_icon: None,
-                    visible: true,
-                    panel_open,
-                    held,
-                    shown: None,
-                    title: None,
-                    friend_who: Value::Null,
-                    friend_idle: Value::Null,
-                },
-            );
+            contexts.insert(context.clone(), KeyCtx { panel_open, held, ..KeyCtx::new(serial, action.clone(), settings.clone(), true) });
         }
         if is_provider(&action) {
             // Knob screens show just the picture (no title): set the layout too, since knobs added
@@ -1798,7 +1894,20 @@ impl App {
                 self.update_friend_watch();
             }
             self.sync_provider_polling(&action);
-            self.render_dynamic(&context, true);
+            if self.library.borrow().data.is_some() {
+                self.render_dynamic(&context, true);
+                return;
+            }
+            // Just started: the key still has its picture from last time. Find out what belongs on
+            // it first, instead of putting the default image there for a moment.
+            let me = self.clone();
+            Self::spawn(async move {
+                me.ensure_library().await;
+                if action == RECENT_ACTION {
+                    me.recent.refresh(false).await;
+                }
+                me.render_dynamic(&context, false);
+            });
             return;
         }
         self.note_assignment(&context, &settings);
@@ -1815,9 +1924,10 @@ impl App {
             }
         }
         // Buttons from before icons were saved per game: their custom icon becomes the saved one,
-        // unless another button already saved one for that game.
+        // unless another button already saved one for that game. A built-in style doesn't count: it
+        // may only differ because the default was changed after the button was set up.
         if let (Some(id), None) = (&id, &entry) {
-            if self.is_custom_icon(&settings) && truthy(settings.get("icon")) {
+            if matches!(text(settings.get("iconStyle")).as_str(), "custom" | "sgdb" | "saved") && truthy(settings.get("icon")) {
                 let name = text(js::path(&settings, &["selected", "name"]));
                 self.store.borrow_mut().save(id, &name, &text(settings.get("icon")), Some(&Self::meta_of(&settings)));
             }
@@ -1848,19 +1958,7 @@ impl App {
             let serial = self.next_serial.get();
             let c = contexts.entry(context.clone()).or_insert_with(|| {
                 self.next_serial.set(serial + 1);
-                KeyCtx {
-                    serial,
-                    action: text(msg.get("action")),
-                    settings: json!({}),
-                    applied_icon: None,
-                    visible: false,
-                    panel_open: false,
-                    held: None,
-                    shown: None,
-                    title: None,
-                    friend_who: Value::Null,
-                    friend_idle: Value::Null,
-                }
+                KeyCtx::new(serial, text(msg.get("action")), json!({}), false)
             });
             let before = std::mem::replace(&mut c.settings, new_settings.clone());
             (c.action.clone(), before)
@@ -1901,6 +1999,7 @@ impl App {
             "willDisappear" => self.on_will_disappear(&msg),
             "didReceiveSettings" => self.on_did_receive_settings(&msg),
             "didReceiveGlobalSettings" => self.on_global_settings(js::path(&msg, &["payload", "settings"])),
+            "deviceDidConnect" | "deviceDidDisconnect" => self.on_devices_changed(),
             "keyDown" => {
                 let me = self.clone();
                 Self::spawn(async move { me.on_key_down(msg).await });
@@ -1941,8 +2040,9 @@ impl App {
         }
     }
 
-    /// Checks the saved-icons folder for files changed by hand, every 10 seconds.
-    fn start_store_watch(self: &Rc<Self>) {
+    /// Every 10 seconds: checks the saved-icons folder for files changed by hand, and keeps the
+    /// list of owned games up to date while a Launch Friends key is on screen.
+    fn start_regular_checks(self: &Rc<Self>) {
         let w = Rc::downgrade(self);
         Self::spawn(async move {
             let mut iv = tokio::time::interval(Duration::from_secs(10));
@@ -1950,6 +2050,9 @@ impl App {
             loop {
                 iv.tick().await;
                 let Some(me) = w.upgrade() else { return };
+                if me.friends.timer.borrow().is_some() {
+                    me.refresh_owned(); // answered from memory for half an hour
+                }
                 if me.store_moving.get() {
                     continue;
                 }
@@ -2032,7 +2135,7 @@ pub async fn run(args: Args) {
 
     app.send(json!({ "event": args.register_event, "uuid": args.plugin_uuid }));
     app.send(json!({ "event": "getGlobalSettings", "context": args.plugin_uuid }));
-    app.start_store_watch();
+    app.start_regular_checks();
 
     while let Some(frame) = stream.next().await {
         let frame = match frame {
@@ -2076,6 +2179,10 @@ pub mod tests {
             *app.store.borrow_mut() = IconStore::new(dir.join("icons"));
             SELF.with(|s| *s.borrow_mut() = Some(Rc::downgrade(&app)));
             Harness { app, rx }
+        }
+        /// The icons folder, for global settings: without it, the real one would be used.
+        fn icons(&self) -> String {
+            self.app.store.borrow().dir.to_str().unwrap().to_string()
         }
         fn sent(&mut self) -> Vec<Value> {
             let mut out = vec![];
@@ -2179,6 +2286,173 @@ pub mod tests {
             h.app.on_message(json!({ "event": "willAppear", "action": POOL_KNOB, "context": "k2", "payload": { "controller": "Encoder", "settings": {} } }));
             h.app.on_message(json!({ "event": "dialRotate", "action": POOL_KNOB, "context": "k2", "payload": { "ticks": 1 } }));
             assert!(h.sent().iter().any(|m| m["event"] == "showAlert" && m["context"] == "k2"));
+        });
+    }
+
+    /// Settings for one pool with one installed game, in a Steam folder without any artwork.
+    fn pool_of_one(h: &Harness) -> PathBuf {
+        let root = steam::tests::temp_tree(&[
+            ("steamapps/libraryfolders.vdf", b"\"libraryfolders\" {}"),
+            ("steamapps/appmanifest_10.acf", b"\"AppState\" { \"appid\" \"10\" \"name\" \"Ten\" \"StateFlags\" \"4\" }"),
+        ]);
+        h.app.on_message(json!({ "event": "didReceiveGlobalSettings", "payload": { "settings": {
+            "steamPath": root.to_str().unwrap(), "iconFolder": h.icons(), "pools": [{ "id": "p1", "items": [{ "key": "s10", "name": "Ten" }, { "key": "c77", "name": "Typed in" }] }] } } }));
+        root
+    }
+
+    fn add_artwork(root: &std::path::Path) {
+        let dir = root.join("appcache/librarycache/10");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("library_600x900.jpg"), crate::keyicon::tests::png(60, 90, |_, _| [200, 30, 30, 255])).unwrap();
+    }
+
+    /// The next `n` pictures put on a key: true for a picture, false for "back to the default image".
+    /// Waits for them, but not for ever.
+    async fn pictures(h: &mut Harness, context: &str, n: usize) -> Vec<bool> {
+        let mut out = vec![];
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while out.len() < n && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            out.extend(h.sent().iter().filter(|m| m["event"] == "setImage" && m["context"] == context).map(|m| m["payload"].get("image").is_some()));
+        }
+        out
+    }
+
+    #[test]
+    fn a_pool_key_gets_its_icon_before_any_panel_was_opened() {
+        run_local(async {
+            let mut h = Harness::new();
+            let root = pool_of_one(&h);
+            add_artwork(&root);
+            h.app.on_message(json!({ "event": "willAppear", "action": POOL_DISPLAY, "context": "k1", "payload": { "settings": {} } }));
+            assert_eq!(pictures(&mut h, "k1", 1).await, [true]);
+            std::fs::remove_dir_all(root).ok();
+        });
+    }
+
+    #[test]
+    fn artwork_that_turns_up_later_still_gets_on_the_key() {
+        run_local(async {
+            let mut h = Harness::new();
+            let root = pool_of_one(&h);
+            h.app.on_message(json!({ "event": "willAppear", "action": POOL_DISPLAY, "context": "k1", "payload": { "settings": {} } }));
+            assert_eq!(pictures(&mut h, "k1", 1).await, [false], "nothing to show yet");
+            add_artwork(&root); // Steam has downloaded it
+            assert_eq!(pictures(&mut h, "k1", 1).await, [true], "found without anyone touching the key");
+            std::fs::remove_dir_all(root).ok();
+        });
+    }
+
+    #[test]
+    fn opening_the_panel_of_a_key_without_a_picture_looks_for_artwork_again() {
+        run_local(async {
+            let mut h = Harness::new();
+            let root = pool_of_one(&h);
+            h.app.on_message(json!({ "event": "willAppear", "action": POOL_DISPLAY, "context": "k1", "payload": { "settings": {} } }));
+            assert_eq!(pictures(&mut h, "k1", 1).await, [false]);
+            tokio::time::sleep(Duration::from_millis(600)).await; // it has stopped looking by itself
+            add_artwork(&root);
+            h.app.on_message(json!({ "event": "sendToPlugin", "action": POOL_DISPLAY, "context": "k1", "payload": { "cmd": "slotState", "requestId": 1 } }));
+            assert_eq!(pictures(&mut h, "k1", 1).await, [true]);
+            std::fs::remove_dir_all(root).ok();
+        });
+    }
+
+    #[test]
+    fn a_device_coming_or_going_sends_every_picture_again() {
+        run_local(async {
+            let mut h = Harness::new();
+            let root = pool_of_one(&h);
+            add_artwork(&root);
+            let icon = crate::keyicon::to_jpeg_data_url(&vec![9u8; 4 * 4 * 3], 4, 4);
+            h.app.on_message(json!({ "event": "willAppear", "action": LAUNCH_ACTION, "context": "k1", "payload": { "settings": { "icon": icon } } }));
+            h.app.on_message(json!({ "event": "willAppear", "action": LAUNCH_ACTION, "context": "plain", "payload": { "settings": {} } }));
+            h.app.on_message(json!({ "event": "willAppear", "action": POOL_DISPLAY, "context": "k2", "payload": { "settings": {} } }));
+            settle().await;
+            h.sent();
+            for event in ["deviceDidConnect", "deviceDidDisconnect"] {
+                for context in ["k1", "k2"] {
+                    h.app.on_message(json!({ "event": event, "device": "sd-1" }));
+                    assert_eq!(pictures(&mut h, context, DEVICE_REDRAW_MS.len()).await, [true; DEVICE_REDRAW_MS.len()]);
+                }
+                h.app.on_message(json!({ "event": event, "device": "sd-1" }));
+                settle().await;
+                settle().await;
+                assert!(!h.sent().iter().any(|m| m["context"] == "plain"), "an icon chosen in OpenDeck is left alone");
+            }
+            std::fs::remove_dir_all(root).ok();
+        });
+    }
+
+    #[test]
+    fn a_slow_picture_does_not_replace_a_newer_one() {
+        run_local(async {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let dir = std::env::temp_dir().join(format!("sb-app-{}", js::random_hex(6)));
+            let app = App::with_http(tx, "plugin-uuid".into(), Rc::new(FakeHttp { delay_ms: 60, ..Default::default() }), dir.clone());
+            *app.store.borrow_mut() = IconStore::new(dir.join("icons"));
+            let mut h = Harness { app, rx };
+            let root = pool_of_one(&h);
+            h.app.on_message(json!({ "event": "willAppear", "action": POOL_DISPLAY, "context": "k1", "payload": { "settings": {} } }));
+            tokio::time::sleep(Duration::from_millis(20)).await; // Steam's servers are being asked for artwork
+            let icon = crate::keyicon::to_jpeg_data_url(&vec![9u8; 4 * 4 * 3], 4, 4);
+            h.app.on_message(json!({ "event": "sendToPlugin", "action": POOL_DISPLAY, "context": "k1", "payload": {
+                "cmd": "saveGameIcon", "game": { "key": "s10", "name": "Ten" }, "settings": { "iconStyle": "custom", "icon": icon } } }));
+            assert_eq!(pictures(&mut h, "k1", 1).await, [true]);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert!(!h.sent().iter().any(|m| m["event"] == "setImage"), "the answer \"no artwork\" came too late to matter");
+            std::fs::remove_dir_all(root).ok();
+            std::fs::remove_dir_all(dir).ok();
+        });
+    }
+
+    #[test]
+    fn a_new_default_style_does_not_turn_older_buttons_into_custom_ones() {
+        run_local(async {
+            let h = Harness::new();
+            h.app.on_message(json!({ "event": "didReceiveGlobalSettings", "payload": { "settings": { "iconStyle": "fit", "iconFolder": h.icons() } } }));
+            let icon = crate::keyicon::to_jpeg_data_url(&vec![9u8; 4 * 4 * 3], 4, 4);
+            for (context, id, style) in [("k1", "s1", "cover"), ("k2", "s2", "custom")] {
+                h.app.on_message(json!({ "event": "willAppear", "action": LAUNCH_ACTION, "context": context,
+                    "payload": { "settings": { "selected": { "key": id, "name": "Game" }, "iconStyle": style, "icon": icon } } }));
+            }
+            assert!(!h.app.store.borrow_mut().has("steam:1"));
+            assert!(h.app.store.borrow_mut().has("steam:2"));
+        });
+    }
+
+    #[test]
+    fn an_open_panel_holds_the_first_game_that_turns_up() {
+        run_local(async {
+            let h = Harness::new();
+            let entry = |key: &str| crate::recent::RecentEntry {
+                key: key.into(),
+                name: key.into(),
+                t: 1.0,
+                game: Game { key: key.into(), kind: "steam".into(), id: key[1..].into(), name: key.into(), installed: true, appid: 10, icon: String::new() },
+            };
+            let shown = || h.app.dynamic_game("r1").map(|g| g.key);
+            h.app.on_message(json!({ "event": "willAppear", "action": RECENT_ACTION, "context": "r1", "payload": { "settings": {} } }));
+            h.app.on_message(json!({ "event": "propertyInspectorDidAppear", "action": RECENT_ACTION, "context": "r1" }));
+            assert_eq!(shown(), None);
+            *h.app.recent.list.borrow_mut() = vec![entry("s10")];
+            assert_eq!(shown().as_deref(), Some("s10"));
+            *h.app.recent.list.borrow_mut() = vec![entry("s20"), entry("s10")];
+            assert_eq!(shown().as_deref(), Some("s10"), "held while the panel is open");
+            h.app.on_message(json!({ "event": "propertyInspectorDidDisappear", "action": RECENT_ACTION, "context": "r1" }));
+            assert_eq!(shown().as_deref(), Some("s20"));
+        });
+    }
+
+    #[test]
+    fn typed_in_games_in_a_pool_count_as_used() {
+        run_local(async {
+            let mut h = Harness::new();
+            let root = pool_of_one(&h);
+            h.app.on_message(json!({ "event": "sendToPlugin", "action": LAUNCH_ACTION, "context": "k1", "payload": { "cmd": "customInUse" } }));
+            settle().await;
+            assert!(h.sent().iter().any(|m| m["payload"] == json!({ "event": "customInUse", "ids": ["77"] })));
+            std::fs::remove_dir_all(root).ok();
         });
     }
 

@@ -153,7 +153,7 @@ impl PoolPicks {
             let all: Vec<String> = v.get("history").and_then(Value::as_array).map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect()).unwrap_or_default();
             let history: Vec<String> = all[all.len().saturating_sub(HISTORY)..].to_vec();
             let max_pos = history.len().saturating_sub(1) as i64;
-            let pos = (js::num_or0(v.get("pos")) as i64).min(max_pos);
+            let pos = (js::num_or0(v.get("pos")) as i64).clamp(0, max_pos);
             picks.insert(id, PickState { key: key.to_string(), history, pos, changed_at: js::num_or0(v.get("changedAt")) });
         }
     }

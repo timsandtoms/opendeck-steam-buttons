@@ -66,7 +66,7 @@ impl Http for NetHttp {
             for (k, v) in headers {
                 req = req.header(*k, v.as_str());
             }
-            let mut res = req.send().await.map_err(|e| HttpErr::Network(describe(&e)))?;
+            let mut res = req.send().await.map_err(|e| HttpErr::Network(describe(e)))?;
             let status = res.status().as_u16();
             let headers = res
                 .headers()
@@ -83,7 +83,7 @@ impl Http for NetHttp {
                         body.extend_from_slice(&c);
                     }
                     Ok(None) => break,
-                    Err(e) => return Err(HttpErr::Network(describe(&e))),
+                    Err(e) => return Err(HttpErr::Network(describe(e))),
                 }
             }
             Ok(Resp { status, headers, body })
@@ -91,18 +91,35 @@ impl Http for NetHttp {
     }
 }
 
-fn describe(e: &reqwest::Error) -> String {
+/// What went wrong, without the address: Steam's has the person's API key in it, and this text
+/// ends up in the panel and in OpenDeck's log.
+fn describe(e: reqwest::Error) -> String {
+    let e = e.without_url();
     if e.is_timeout() {
         "timeout".into()
     } else {
         let mut s = e.to_string();
-        let mut src = std::error::Error::source(e);
+        let mut src = std::error::Error::source(&e);
         while let Some(inner) = src {
             s.push_str(": ");
             s.push_str(&inner.to_string());
             src = inner.source();
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_never_contain_the_address_because_it_can_hold_a_key() {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let err = rt.block_on(NetHttp::new().get("http://127.0.0.1:1/?key=SECRET", &[], 5000, 1000)).unwrap_err();
+        assert!(matches!(&err, HttpErr::Network(m) if !m.is_empty() && !m.contains("SECRET")), "{err}");
     }
 }
 

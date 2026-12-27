@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -62,6 +63,10 @@ fn mime_of_ext(path: &Path) -> &'static str {
     }
 }
 
+/// How long to believe that there is no artwork. Steam may still be downloading it, or the
+/// computer was offline.
+const MISSING_FOR: Duration = Duration::from_secs(5 * 60);
+
 /// Trust the bytes over the file name (Steam sometimes stores PNG data as .jpg).
 pub fn sniff_mime(buf: &[u8], fallback: &str) -> String {
     if buf.len() > 4 {
@@ -82,14 +87,14 @@ pub fn sniff_mime(buf: &[u8], fallback: &str) -> String {
 }
 
 async fn fetch_buffer(http: &dyn Http, url: &str) -> Option<Art> {
-    let headers = [("User-Agent", "SteamButtons/1.0".to_string())];
+    let headers = [("User-Agent", concat!("SteamButtons/", env!("CARGO_PKG_VERSION")).to_string())];
     let res = http.get(url, &headers, 7000, 32 * 1024 * 1024).await.ok()?;
     if res.status != 200 {
         return None;
     }
-    let fallback = res.header("content-type").unwrap_or("image/jpeg").to_string();
-    let mime = sniff_mime(&res.body, &fallback);
-    Some(Art { data: res.body, mime })
+    // Something else than a picture (a hotel's sign-in page, for example) is no artwork.
+    let mime = sniff_mime(&res.body, "");
+    (!mime.is_empty()).then_some(Art { data: res.body, mime })
 }
 
 /// The scanned library, for artwork lookups.
@@ -142,12 +147,19 @@ impl<V: Clone> Lru<V> {
         self.map.clear();
         self.order.clear();
     }
-    pub fn retain(&mut self, f: impl Fn(&V) -> bool) {
-        let drop: Vec<String> = self.map.iter().filter(|(_, v)| !f(v)).map(|(k, _)| k.clone()).collect();
+    pub fn retain(&mut self, f: impl Fn(&str, &V) -> bool) {
+        let drop: Vec<String> = self.map.iter().filter(|(k, v)| !f(k, v)).map(|(k, _)| k.clone()).collect();
         for k in drop {
             self.remove(&k);
         }
     }
+}
+
+/// The result of an earlier lookup.
+#[derive(Clone)]
+enum Known {
+    Art(Rc<Art>),
+    MissingAt(Instant),
 }
 
 pub struct ArtService {
@@ -155,7 +167,7 @@ pub struct ArtService {
     /// Custom AppIDs typed in by the user: key -> game.
     pub extras: RefCell<HashMap<String, Game>>,
     pub allow_cdn: Cell<bool>,
-    cache: RefCell<Lru<Option<Rc<Art>>>>,
+    cache: RefCell<Lru<Known>>,
     slots: Semaphore,
     http: Rc<dyn Http>,
 }
@@ -174,8 +186,16 @@ impl ArtService {
 
     pub fn set_library(&self, by_key: HashMap<String, Game>, ctx: Rc<ScanCtx>) {
         *self.library.borrow_mut() = Some(Rc::new(Library { by_key, ctx }));
-        // Missing artwork may appear after a rescan, so forget negative results.
-        self.cache.borrow_mut().retain(|v| v.is_some());
+        // Artwork may have been added or changed in Steam since the last scan.
+        self.cache.borrow_mut().clear();
+    }
+
+    /// Look for artwork again that wasn't found before: a game's, or with None every game's.
+    pub fn forget_missing(&self, key: Option<&str>) {
+        self.cache.borrow_mut().retain(|k, v| matches!(v, Known::Art(_)) || key.is_some_and(|key| k.split('|').next() != Some(key)));
+        if let Some(lib) = self.library.borrow().as_ref() {
+            lib.ctx.finder.forget();
+        }
     }
 
     pub fn add_extra(&self, game: Game) {
@@ -197,8 +217,10 @@ impl ArtService {
         let chain = chain(kind)?;
         let game = self.game(key)?;
         let ck = format!("{key}|{kind}");
-        if let Some(hit) = self.cache.borrow().get(&ck) {
-            return hit.clone();
+        match self.cache.borrow().get(&ck) {
+            Some(Known::Art(art)) => return Some(art.clone()),
+            Some(Known::MissingAt(at)) if at.elapsed() < MISSING_FOR => return None,
+            _ => {}
         }
 
         let mut out: Option<Art> = None;
@@ -233,7 +255,7 @@ impl ArtService {
         if cache.len() > 400 {
             cache.pop_oldest();
         }
-        cache.insert(ck, out.clone());
+        cache.insert(ck, out.clone().map_or(Known::MissingAt(Instant::now()), Known::Art));
         out
     }
 
@@ -266,10 +288,14 @@ impl ImageServer {
             let me = self.clone();
             tokio::task::spawn_local(async move {
                 loop {
-                    let Ok((sock, _)) = listener.accept().await else { continue };
+                    let Ok((sock, _)) = listener.accept().await else {
+                        // Out of sockets, for example: wait instead of trying again in a tight loop.
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        continue;
+                    };
                     let me = me.clone();
                     tokio::task::spawn_local(async move {
-                        let _ = tokio::time::timeout(std::time::Duration::from_secs(60), me.handle(sock)).await;
+                        let _ = tokio::time::timeout(Duration::from_secs(60), me.handle(sock)).await;
                     });
                 }
             });

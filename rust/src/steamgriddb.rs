@@ -23,7 +23,7 @@ use crate::js::{self, encode_uri_component};
 
 const API_HOST: &str = "www.steamgriddb.com";
 const API_BASE: &str = "/api/v2";
-const USER_AGENT: &str = "SteamButtons/1.1 (OpenDeck plugin)";
+const USER_AGENT: &str = concat!("SteamButtons/", env!("CARGO_PKG_VERSION"), " (OpenDeck plugin)");
 
 pub const ASSET_TYPES: [&str; 4] = ["grids", "heroes", "logos", "icons"];
 const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;

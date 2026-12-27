@@ -170,11 +170,13 @@ pub struct IconStore {
     /// id -> entry, in the order they were added.
     index: Vec<Entry>,
     loaded: bool,
+    /// The folder couldn't be opened at the last look (e.g. a drive that isn't connected).
+    away: bool,
 }
 
 impl IconStore {
     pub fn new(dir: PathBuf) -> Self {
-        IconStore { dir, index: Vec::new(), loaded: false }
+        IconStore { dir, index: Vec::new(), loaded: false, away: false }
     }
 
     fn load(&mut self) {
@@ -182,6 +184,7 @@ impl IconStore {
             return;
         }
         self.loaded = true;
+        self.away = !crate::steam::is_dir(&self.dir);
         self.index.clear();
         let Ok(bytes) = std::fs::read(self.dir.join(INDEX)) else { return };
         let Ok(raw) = serde_json::from_slice::<Value>(&bytes) else { return };
@@ -326,8 +329,23 @@ impl IconStore {
     /// Looks for icons replaced, added or deleted by hand since the last look. Gives back the
     /// games whose icon changed or went away. Cheap when nothing changed (one directory listing
     /// and a stat per icon).
+    ///
+    /// When the whole folder is gone (a drive that isn't connected, for example), nothing counts as
+    /// deleted, and its index is read again once it is back.
     pub fn scan(&mut self) -> Vec<String> {
         self.load();
+        if !crate::steam::is_dir(&self.dir) {
+            self.away = true;
+            return Vec::new();
+        }
+        let mut back = Vec::new();
+        if self.away {
+            let before = std::mem::take(&mut self.index);
+            self.loaded = false;
+            self.load();
+            let same = |e: &Entry| before.iter().any(|b| b.id == e.id && b.hash == e.hash && b.meta == e.meta);
+            back = self.index.iter().filter(|e| !same(e)).map(|e| e.id.clone()).collect();
+        }
         let names = crate::steam::readdir(&self.dir);
         let mut seen: Vec<String> = Vec::new();
         let mut changed: Vec<Option<String>> = Vec::new();
@@ -372,7 +390,12 @@ impl IconStore {
         if !changed.is_empty() {
             let _ = self.write_index(); // read-only folder: keep going
         }
-        changed.into_iter().flatten().collect()
+        for id in changed.into_iter().flatten() {
+            if !back.contains(&id) {
+                back.push(id);
+            }
+        }
+        back
     }
 
     /// Switches to another folder. With `move_icons`, this folder's icons (and index) are moved
@@ -500,6 +523,26 @@ mod tests {
         std::fs::remove_file(dir.join("Ten (Steam 10).jpg")).unwrap();
         assert_eq!(s.scan(), ["steam:10"]);
         assert!(!s.has("steam:10"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_folder_that_goes_away_for_a_while_loses_nothing() {
+        let (dir, elsewhere) = (tmp(), tmp().join("moved"));
+        let mut s = IconStore::new(dir.clone());
+        let custom = json!({ "iconStyle": "custom", "crop": { "x": 0.5, "y": 0.5, "z": 1, "r": 0 } });
+        s.save("steam:10", "Ten", &jpeg(&[1]), Some(&custom));
+        std::fs::rename(&dir, &elsewhere).unwrap(); // the drive is unplugged
+        assert!(s.scan().is_empty());
+        assert!(s.has("steam:10"));
+        let mut started_without_it = IconStore::new(dir.clone());
+        assert!(started_without_it.scan().is_empty());
+        std::fs::rename(&elsewhere, &dir).unwrap(); // and plugged in again
+        assert!(s.scan().is_empty(), "nothing changed in it");
+        assert_eq!(started_without_it.scan(), ["steam:10"]);
+        for store in [&mut s, &mut started_without_it, &mut IconStore::new(dir.clone())] {
+            assert_eq!(store.get("steam:10").unwrap().meta["iconStyle"], "custom");
+        }
         std::fs::remove_dir_all(dir).ok();
     }
 

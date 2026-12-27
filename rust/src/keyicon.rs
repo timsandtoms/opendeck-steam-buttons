@@ -6,8 +6,9 @@
 //!   fit   - the whole picture, letterboxed on black
 //!   icon  - the small game icon (letterboxed when it is tiny)
 //!
-//! JPEG and PNG artwork is decoded and scaled here and sent as a 144 x 144 JPEG. Anything else
-//! (e.g. a WebP picked as custom artwork in Steam) is wrapped in an SVG that the host scales.
+//! JPEG and PNG artwork is decoded and scaled here and sent as a 144 x 144 JPEG. Any other picture
+//! (e.g. a WebP picked as custom artwork in Steam, or a damaged file that a browser still shows) is
+//! wrapped in an SVG that the host scales.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -30,8 +31,13 @@ fn js_round(x: f64) -> f64 {
     (x + 0.5).floor()
 }
 
-/// Decodes a PNG or JPEG and flattens it onto black.
+/// Decodes a PNG or JPEG and flattens it onto black. None if it can't be read.
 pub fn decode(buf: &[u8]) -> Option<Rgb> {
+    // A bug in a decoder must not take the key down with it.
+    std::panic::catch_unwind(|| try_decode(buf)).ok().flatten()
+}
+
+fn try_decode(buf: &[u8]) -> Option<Rgb> {
     let format = if buf.len() > 8 && buf[0] == 0x89 && &buf[1..4] == b"PNG" {
         image::ImageFormat::Png
     } else if buf.len() > 3 && buf[0] == 0xff && buf[1] == 0xd8 {
@@ -155,13 +161,21 @@ fn svg_fallback(buf: &[u8], mime: &str, style: &str) -> String {
     format!("data:image/svg+xml;base64,{}", B64.encode(svg))
 }
 
+/// True if the first bytes are those of a picture that web views can show.
+fn is_picture(buf: &[u8]) -> bool {
+    let starts = |s: &[u8]| buf.starts_with(s);
+    starts(&[0x89, 0x50, 0x4e, 0x47]) // PNG
+        || starts(&[0xff, 0xd8]) // JPEG
+        || starts(b"GIF8")
+        || starts(b"BM")
+        || starts(&[0, 0, 1, 0]) // ICO
+        || (starts(b"RIFF") && buf.get(8..12) == Some(b"WEBP"))
+}
+
 /// A data URL for setImage from artwork bytes, in the given style ("cover", "fit" or "icon").
 pub fn make_key_icon(buf: &[u8], mime: &str, style: &str) -> Option<String> {
-    if buf.is_empty() {
-        return None;
-    }
     let Some(img) = decode(buf) else {
-        return matches!(mime, "image/webp" | "image/gif" | "image/bmp" | "image/x-icon").then(|| svg_fallback(buf, mime, style));
+        return is_picture(buf).then(|| svg_fallback(buf, mime, style));
     };
     let s = SIZE;
     let small = img.w.max(img.h) <= 128;
@@ -350,7 +364,18 @@ pub mod tests {
         assert!(make_key_icon(&bytes, "image/jpeg", "cover").is_some());
         let webp = b"RIFF\0\0\0\0WEBPVP8 junk".to_vec();
         assert!(make_key_icon(&webp, "image/webp", "cover").unwrap().starts_with("data:image/svg+xml;base64,"));
-        assert!(make_key_icon(b"nonsense", "text/plain", "cover").is_none());
+        assert!(make_key_icon(b"nonsense", "image/jpeg", "cover").is_none());
+        assert!(make_key_icon(b"", "image/jpeg", "cover").is_none());
+    }
+
+    #[test]
+    fn a_damaged_picture_is_left_to_the_host_instead_of_giving_no_icon() {
+        // Browsers show as much as there is of a PNG that breaks off halfway; our decoder gives up.
+        let mut art = png(60, 90, |x, y| [x as u8, y as u8, (x * y) as u8, 255]);
+        art.truncate(art.len() / 2);
+        assert!(decode(&art).is_none());
+        let url = make_key_icon(&art, "image/png", "cover").unwrap();
+        assert!(url.starts_with("data:image/svg+xml;base64,"));
     }
 
     #[test]
