@@ -75,9 +75,10 @@
     settings: {},           // Launch: the button's settings. Dynamic buttons: the shown game's icon settings.
     actionSettings: {},     // dynamic buttons: the button's own settings (which slot, show name, ...)
     slot: { game: null, items: [], held: false, steamFound: true, loaded: false, reqId: 0, extra: {} },
-    friends: { list: [], loaded: false, reqId: 0, error: null },
+    friends: { list: [], loaded: false, reqId: 0, error: null, onTop: [] },
     pool: { editing: '', deleteArmed: false, drag: -1 },
     storedWait: {}, folder: { reqId: 0, pending: null },
+    got: { settings: false, global: false },   // which of the two answers asked for at the start have arrived
     global: clone(DEFAULT_GLOBAL),
     libGames: [], games: [], meta: null, base: '', httpOk: null,
     loaded: false, scanning: false, scanTimer: null, scanNote: null, manualScan: false,
@@ -103,6 +104,15 @@
     return n;
   }
 
+  /** Redraws a list with `draw`, and puts the keyboard focus back on the control that had it. */
+  function keepFocus(box, draw) {
+    var at = Array.prototype.indexOf.call(box.querySelectorAll('button, input'), document.activeElement);
+    draw();
+    if (at === -1) return;
+    var now = box.querySelectorAll('button, input');
+    if (now.length) now[Math.min(at, now.length - 1)].focus();
+  }
+
   // ------------------------------------------------------------ socket
 
   function send(obj) {
@@ -126,8 +136,11 @@
     state.ws = new WebSocket('ws://127.0.0.1:' + port);
     state.ws.onopen = function () {
       send({ event: registerEvent, uuid: uuid });
+      // The settings that came with the page can be out of date (OpenDeck hands over an older copy
+      // after a device was plugged in or removed), and saving those would undo newer changes.
+      send({ event: 'getSettings', context: uuid });
       send({ event: 'getGlobalSettings', context: uuid });
-      // Some hosts never answer getGlobalSettings; don't wait forever.
+      // Don't wait forever for the answers.
       setTimeout(function () { init(true); }, 900);
     };
     state.ws.onmessage = function (ev) {
@@ -140,10 +153,16 @@
   function onMessage(msg) {
     if (msg.event === 'didReceiveGlobalSettings') {
       mergeGlobal((msg.payload && msg.payload.settings) || {});
-      if (state.initDone) { rebuildGames(); renderAll(); } else init(false);
+      state.got.global = true;
+      if (state.initDone) { rebuildGames(); renderAll(); } else if (state.got.settings) init(false);
     } else if (msg.event === 'didReceiveSettings') {
       var s = (msg.payload && msg.payload.settings) || {};
-      if (state.mode !== 'launch') {
+      var first = !state.got.settings;
+      state.got.settings = true;
+      if (!state.initDone) {
+        if (state.mode === 'launch') state.settings = s; else state.actionSettings = s;
+        if (state.got.global) init(false);
+      } else if (state.mode !== 'launch') {
         state.actionSettings = s;
         renderSlot();
       } else if (document.activeElement !== $('url') && s.url !== undefined && s.url !== state.settings.url) {
@@ -152,6 +171,10 @@
       } else if (iconSig(s) !== iconSig(state.settings)) {
         // The plugin brought this button in line with its game's saved icon (edited elsewhere).
         adoptIcon(s);
+      }
+      if (first && state.initDone && state.mode === 'launch' && !state.history.past.length) {
+        state.history.original = snapshot(); // the answer came late: this is what the button really had
+        renderHistory();
       }
     } else if (msg.event === 'sendToPropertyInspector') {
       var p = msg.payload || {};
@@ -265,11 +288,11 @@
 
   function init(fromTimeout) {
     if (state.initDone) return;
-    if (fromTimeout) loadLocalGlobal();
+    if (fromTimeout && !state.got.global) loadLocalGlobal();
     state.initDone = true;
     // Buttons saved by older versions have no style of their own (''), so they would follow the
     // default. Pin the current default onto them so they stop changing with it.
-    if (state.mode === 'launch' && state.settings.selected && !state.settings.iconStyle) {
+    if (state.mode === 'launch' && state.got.settings && state.settings.selected && !state.settings.iconStyle) {
       state.settings.iconStyle = state.global.iconStyle;
       saveSettings(false);
     }
@@ -349,7 +372,9 @@
     renderChips();
   }
 
-  function renderChips() {
+  function renderChips() { keepFocus($('chips'), drawChips); }
+
+  function drawChips() {
     var box = $('chips');
     box.textContent = '';
     var url = currentUrl();
@@ -385,14 +410,16 @@
       input.addEventListener('change', function () {
         var v = input.value.trim();
         if (v) state.global.chips[i] = v; else state.global.chips.splice(i, 1);
-        saveGlobal(); renderChips(); renderChipEditor();
+        saveGlobal(); renderChips();
+        // Redrawing the rows would swallow the click that ended the typing, so only do it when one goes.
+        if (!v) renderChipEditor();
       });
       var del = el('button', 'icon-btn', '\u00d7');
       del.type = 'button';
       del.setAttribute('aria-label', 'Remove ' + chip);
       del.addEventListener('click', function () {
         state.global.chips.splice(i, 1);
-        saveGlobal(); renderChips(); renderChipEditor();
+        saveGlobal(); renderChips(); keepFocus(rows, renderChipEditor);
       });
       row.appendChild(input);
       row.appendChild(del);
@@ -416,7 +443,10 @@
     if (state.mode !== 'launch') return state.slot.game;
     var sel = state.settings.selected;
     if (!sel) return null;
-    return state.games.filter(function (g) { return g.key === sel.key; })[0] || null;
+    var known = state.games.filter(function (g) { return g.key === sel.key; })[0];
+    if (known) return known;
+    // Not in the list (any more), such as a game that was uninstalled: its icon can still be changed.
+    return state.loaded && sel.key && sel.id ? makeGame({ key: String(sel.key), kind: sel.kind, id: String(sel.id), name: sel.name || ('AppID ' + sel.id), installed: false }) : null;
   }
 
   function renderCurrent() {
@@ -430,9 +460,9 @@
       $('current-sub').textContent = state.settings.icon ? 'This icon is shown on the button.' : 'No icon set. Pick a title to use its icon.';
     }
     var prev = $('key-preview');
-    var ok = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(state.settings.icon || '');
+    var ok = /^data:image\/(jpeg|png|webp|svg\+xml);base64,[A-Za-z0-9+\/=]+$/.test(state.settings.icon || '');
     prev.style.backgroundImage = ok ? 'url("' + state.settings.icon + '")' : 'none';
-    $('sg-preview').style.backgroundImage = ok ? 'url("' + state.settings.icon + '")' : 'none';
+    $('sg-preview').style.backgroundImage = prev.style.backgroundImage;
     renderHistory();
   }
 
@@ -558,6 +588,7 @@
     state.manualScan = false;
 
     syncSelectionFromUrl();
+    rememberSelected();
 
     // Find out whether the web view can reach the plugin's artwork server.
     state.httpOk = null;
@@ -565,6 +596,7 @@
       state.httpOk = ok;
       if (state.open) renderList();
       if (!ok && !$('sgdb').hidden) renderSgGrid(true);
+      findMissingIcon();
     });
     if (state.open) renderList();
     maybeStartSgdb();
@@ -871,6 +903,18 @@
     updateCount();
   }
 
+  /**
+   * This button uses a custom AppID that isn't remembered (any more): "Clear unused custom entries"
+   * only knows about buttons it has seen, not about ones on another profile.
+   */
+  function rememberSelected() {
+    var sel = state.mode === 'launch' && state.got.global ? state.settings.selected : null;
+    if (!sel || !/^c\d{1,10}$/.test(String(sel.key))) return;
+    if (state.games.some(function (g) { return g.id === String(sel.id); })) return;
+    rememberCustom({ id: String(sel.id), name: sel.name || '' });
+    renderIconStyle();
+  }
+
   function onCustomInUse(p) {
     var keep = {};
     (p.ids || []).forEach(function (id) { keep[id] = true; });
@@ -1090,8 +1134,9 @@
       commitCrop();
       return true;
     }).catch(function () {
-      if (state.iconFor === stamp) $('current').classList.remove('busy');
-      setStatus(art ? 'Couldn\u2019t download that SteamGridDB artwork, so it can\u2019t be cropped.'
+      if (state.iconFor !== stamp) return null;
+      $('current').classList.remove('busy');
+      iconStatus(art ? 'Couldn\u2019t download that SteamGridDB artwork, so it can\u2019t be cropped.'
         : 'No cover art found for \u201c' + game.name + '\u201d, so it can\u2019t be cropped.');
       return false;
     });
@@ -1169,6 +1214,8 @@
         tick(true);
       });
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { el.addEventListener(ev, stop); });
+      // Enter, Space and screen readers send a click without any pointer events (detail is then 0).
+      el.addEventListener('click', function (e) { if (e.detail === 0 && state.crop) fire(); });
     }
     var STEP = 0.02, ROT_STEP = 2;
     // Each button moves (or rotates) the picture itself in the direction shown, the same way
@@ -1244,7 +1291,7 @@
     }).catch(function () {
       if (state.iconFor !== stamp) return;
       state.settings.icon = '';
-      setStatus('No artwork found for \u201c' + game.name + '\u201d, so the button keeps its default icon.');
+      iconStatus('No artwork found for \u201c' + game.name + '\u201d, so the button shows its default icon.');
     }).then(function () {
       if (state.iconFor !== stamp) return;
       box.classList.remove('busy');
@@ -1252,6 +1299,16 @@
       renderCurrent();
       saveSettings(true);
     });
+  }
+
+  /** A Launch button whose artwork couldn't be found when its game was picked: look again. */
+  function findMissingIcon() {
+    var s = state.settings;
+    var game = selectedGame();
+    if (state.mode !== 'launch' || !state.got.settings || !game || s.icon || ICON_STYLES.indexOf(s.iconStyle) === -1) return;
+    if (state.httpOk === null || $('current').classList.contains('busy')) return; // too early, or already being looked up
+    state.history.awaitOriginal = true;
+    applyIconFor(game);
   }
 
   // ----------------------------------------------------- undo / redo
@@ -1280,7 +1337,7 @@
     h.past.push(snap);
     if (h.past.length > HISTORY_MAX) h.past.shift();
     h.future = [];
-    historyStatus('');
+    iconStatus('');
     renderHistory();
   }
 
@@ -1307,7 +1364,7 @@
     if (!h.past.length) return;
     h.future.push(snapshot());
     applySnapshot(h.past.pop());
-    historyStatus('Icon change undone.');
+    iconStatus('Icon change undone.');
   }
 
   function redo() {
@@ -1315,7 +1372,7 @@
     if (!h.future.length) return;
     h.past.push(snapshot());
     applySnapshot(h.future.pop());
-    historyStatus('Icon change redone.');
+    iconStatus('Icon change redone.');
   }
 
   function restoreOriginal() {
@@ -1325,11 +1382,11 @@
     if (h.past.length > HISTORY_MAX) h.past.shift();
     h.future = [];
     applySnapshot(clone(h.original));
-    historyStatus('Restored the icon this button had when you opened this panel.');
+    iconStatus('Restored the icon this button had when you opened this panel.');
   }
 
-  /** The line under Undo / Redo / Restore original that says what the last of them did. */
-  function historyStatus(text) { $('icon-history-status').textContent = text || ''; }
+  /** The line under Undo / Redo / Restore original: what the last of them did, or why an icon change failed. */
+  function iconStatus(text) { $('icon-history-status').textContent = text || ''; }
 
   /**
    * OpenDeck keeps each button's panel loaded in the background and only hides it, so the page
@@ -1344,11 +1401,13 @@
       original: h.awaitOriginal ? null : snapshot(),
       awaitOriginal: !!h.awaitOriginal  // a title was just picked and its icon is still being built
     };
-    historyStatus('');
+    iconStatus('');
     renderHistory();
     if (state.mode !== 'launch') requestSlot(false);
     if (state.mode === 'friends') requestFriends(false);
-    // This panel may have sat hidden while another one changed the shared settings.
+    findMissingIcon();
+    // Settings may have changed while this panel sat hidden.
+    send({ event: 'getSettings', context: state.uuid });
     send({ event: 'getGlobalSettings', context: state.uuid });
     // The artwork wall may never have loaded while the panel sat in the background: try again.
     var sg = state.sgdb;
@@ -1757,11 +1816,12 @@
     $('sg-search').setAttribute('aria-expanded', String(!ul.hidden));
   }
 
-  function saveSgKey(raw) {
+  /** Saves the SteamGridDB key. `line` is the message line next to the box it was typed in. */
+  function saveSgKey(raw, line) {
     var v = String(raw || '').trim();
-    $('sg-setup-msg').textContent = '';
+    $('sg-setup-msg').textContent = $('opt-sgdb-key-msg').textContent = '';
     if (v && !/^[A-Za-z0-9]{8,128}$/.test(v)) {
-      $('sg-setup-msg').textContent = 'That doesn’t look like an API key. It is a string of letters and numbers.';
+      line.textContent = 'Not saved: that doesn’t look like a SteamGridDB API key (8 or more letters and numbers).';
       return;
     }
     state.global.sgdbKey = v;
@@ -1775,8 +1835,9 @@
   }
 
   function bindSgdb() {
-    $('sg-key-save').addEventListener('click', function () { saveSgKey($('sg-key').value); });
-    $('sg-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveSgKey($('sg-key').value); } });
+    var save = function () { saveSgKey($('sg-key').value, $('sg-setup-msg')); };
+    $('sg-key-save').addEventListener('click', save);
+    $('sg-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
     $('sg-key-open').addEventListener('click', function () { send({ event: 'openUrl', payload: { url: SG_API_PAGE } }); });
 
     Array.prototype.forEach.call(document.querySelectorAll('.sg-tabs [data-type]'), function (b) {
@@ -1850,7 +1911,7 @@
     delete state.settings.sgdbGame;
     resetSgdb();
     state.history = { past: [], future: [], original: null, awaitOriginal: true };
-    historyStatus('');
+    iconStatus('');
     if (state.crop) clearTimeout(state.crop.timer);
     state.crop = null;
     state.cropOpen = false;
@@ -1927,7 +1988,7 @@
       ['icon', 'iconStyle', 'crop', 'sgdb', 'sgdbGame'].forEach(function (k) { if (icon[k]) state.settings[k] = clone(icon[k]); });
       resetSgdb();
       state.history = { past: [], future: [], original: snapshot(), awaitOriginal: false };
-      historyStatus('');
+      iconStatus('');
     } else if (g && !state.cropOpen && iconSig(icon) !== iconSig(state.settings)) {
       adoptIcon(icon);
     }
@@ -1985,6 +2046,7 @@
   }
 
   function renderSlot() {
+    $('slot-held').hidden = !(state.slot.held && state.slot.game);
     if (state.mode === 'friends') { renderFriendsPanel(); return; }
     if (state.mode.indexOf('pool') === 0) { renderPoolPanel(); return; }
     if (state.mode !== 'recent') return;
@@ -1992,6 +2054,10 @@
     if (document.activeElement !== input) input.value = String(rank());
     $('show-name').checked = !!state.actionSettings.showName;
     $('method-hint').textContent = { run: 'steam://run', launch: 'steam://launch', dialog: 'steam://launch/…/dialog' }[state.global.defaultMethod] || 'steam://run';
+    keepFocus($('recent-list'), drawRecent);
+  }
+
+  function drawRecent() {
     var ol = $('recent-list');
     ol.textContent = '';
     state.slot.items.forEach(function (it, i) {
@@ -2007,7 +2073,6 @@
       li.appendChild(b);
       ol.appendChild(li);
     });
-    $('slot-held').hidden = !state.slot.held;
   }
 
   function setRank(n) {
@@ -2142,6 +2207,50 @@
     return clockwise ? 'next' : 'previous';
   }
 
+  function drawPoolItems(ol, pool, manual) {
+    var curKey = state.slot.game ? state.slot.game.key : '';
+    ol.textContent = '';
+    pool.items.forEach(function (it, i) {
+      var li = el('li', it.key === curKey ? 'picked' : '');
+      li.dataset.index = String(i);
+      if (manual) li.draggable = true;
+      var img = el('img');
+      img.alt = '';
+      poolThumb(img, it.key);
+      li.appendChild(img);
+      var name = it.name || it.key;
+      li.appendChild(el('span', 'pname', name));
+      if (manual) {
+        var up = el('button', 'icon-btn', '↑');
+        up.type = 'button'; up.disabled = i === 0; up.setAttribute('aria-label', 'Move ' + name + ' up');
+        up.addEventListener('click', function () { moveItem(i, i - 1); focusPoolItem(i - 1, 0); });
+        var down = el('button', 'icon-btn', '↓');
+        down.type = 'button'; down.disabled = i === pool.items.length - 1; down.setAttribute('aria-label', 'Move ' + name + ' down');
+        down.addEventListener('click', function () { moveItem(i, i + 2); focusPoolItem(i + 1, 1); });
+        li.appendChild(up);
+        li.appendChild(down);
+      }
+      var del = el('button', 'icon-btn', '×');
+      del.type = 'button';
+      del.setAttribute('aria-label', 'Take ' + name + ' out of the pool');
+      del.addEventListener('click', function () {
+        var now = editingPool(); // looked up again: `pool` is replaced when the settings are read again
+        if (!now) return;
+        now.items.splice(i, 1);
+        savePools();
+      });
+      li.appendChild(del);
+      ol.appendChild(li);
+    });
+  }
+
+  /** After a move, keeps the focus on the same arrow of the game that moved (or its other arrow, at the end of the list). */
+  function focusPoolItem(index, arrow) {
+    var li = $('pool-items').children[index];
+    var b = li && li.querySelectorAll('button');
+    if (b && b.length) (b[arrow].disabled ? b[1 - arrow] : b[arrow]).focus();
+  }
+
   function renderPoolPanel() {
     if (state.mode.indexOf('pool') !== 0) return;
     var pools = state.global.pools;
@@ -2171,35 +2280,13 @@
       if (document.activeElement !== $('pool-name')) $('pool-name').value = pool.name;
       $('pool-sort').value = pool.sort;
       var manual = pool.sort === 'manual';
-      var curKey = state.slot.game ? state.slot.game.key : '';
+      // Only redraw the list when it changed: a redraw swallows a click that has just started on it.
       var ol = $('pool-items');
-      ol.textContent = '';
-      pool.items.forEach(function (it, i) {
-        var li = el('li', it.key === curKey ? 'current' : '');
-        li.dataset.index = String(i);
-        if (manual) li.draggable = true;
-        var img = el('img');
-        img.alt = '';
-        poolThumb(img, it.key);
-        li.appendChild(img);
-        li.appendChild(el('span', 'pname', it.name || it.key));
-        if (manual) {
-          var up = el('button', 'icon-btn', '↑');
-          up.type = 'button'; up.disabled = i === 0; up.setAttribute('aria-label', 'Move ' + it.name + ' up');
-          up.addEventListener('click', function () { moveItem(i, i - 1); });
-          var down = el('button', 'icon-btn', '↓');
-          down.type = 'button'; down.disabled = i === pool.items.length - 1; down.setAttribute('aria-label', 'Move ' + it.name + ' down');
-          down.addEventListener('click', function () { moveItem(i, i + 2); });
-          li.appendChild(up);
-          li.appendChild(down);
-        }
-        var del = el('button', 'icon-btn', '×');
-        del.type = 'button';
-        del.setAttribute('aria-label', 'Take ' + it.name + ' out of the pool');
-        del.addEventListener('click', function () { pool.items.splice(i, 1); savePools(); });
-        li.appendChild(del);
-        ol.appendChild(li);
-      });
+      var sig = JSON.stringify([pool.id, manual, pool.items, state.slot.game ? state.slot.game.key : '', state.base, state.httpOk]);
+      if (ol.dataset.sig !== sig) {
+        ol.dataset.sig = sig;
+        keepFocus(ol, function () { drawPoolItems(ol, pool, manual); });
+      }
       $('pool-items-hint').textContent = !pool.items.length ? 'No games yet.' :
         pool.items.length + ' game' + (pool.items.length === 1 ? '' : 's') + '.' + (manual ? ' Drag them, or use the arrows, to change the order.' : ' Switch to “Your order” to arrange them by hand.');
     }
@@ -2211,26 +2298,30 @@
       $('knob-press').value = s.press === 'random' || s.press === 'none' ? s.press : 'launch';
       $('knob-touch').value = s.touch === 'random' || s.touch === 'none' ? s.touch : 'launch';
     } else {
-      var box = $('display-pools');
-      box.textContent = '';
-      var chosen = Array.isArray(state.actionSettings.pools) ? state.actionSettings.pools : [];
-      pools.forEach(function (p) {
-        var lab = el('label');
-        var cb = el('input');
-        cb.type = 'checkbox';
-        cb.checked = chosen.indexOf(p.id) !== -1;
-        cb.addEventListener('change', function () {
-          var ids = (state.actionSettings.pools || []).filter(function (id) { return id !== p.id && poolById(id); });
-          if (cb.checked) ids.push(p.id);
-          state.actionSettings.pools = ids;
-          saveActionSettings();
-        });
-        lab.appendChild(cb);
-        lab.appendChild(document.createTextNode(p.name));
-        box.appendChild(lab);
-      });
-      if (!pools.length) box.appendChild(el('span', 'hint', 'No pools yet.'));
+      keepFocus($('display-pools'), drawDisplayPools);
     }
+  }
+
+  function drawDisplayPools() {
+    var box = $('display-pools'), pools = state.global.pools;
+    box.textContent = '';
+    var chosen = Array.isArray(state.actionSettings.pools) ? state.actionSettings.pools : [];
+    pools.forEach(function (p) {
+      var lab = el('label');
+      var cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = chosen.indexOf(p.id) !== -1;
+      cb.addEventListener('change', function () {
+        var ids = (state.actionSettings.pools || []).filter(function (id) { return id !== p.id && poolById(id); });
+        if (cb.checked) ids.push(p.id);
+        state.actionSettings.pools = ids;
+        saveActionSettings();
+      });
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(p.name));
+      box.appendChild(lab);
+    });
+    if (!pools.length) box.appendChild(el('span', 'hint', 'No pools yet.'));
   }
 
   function bindPools() {
@@ -2302,7 +2393,12 @@
 
   function requestFriends(refresh) {
     var id = ++state.friends.reqId;
-    if (!state.global.steamApiKey) { renderFriendsPanel(); return; }
+    if (!state.global.steamApiKey) {
+      state.friends.list = [];
+      state.friends.loaded = false;
+      renderFriendsPanel();
+      return;
+    }
     $('friends-status').textContent = state.friends.loaded ? '' : 'Loading your friends…';
     toPlugin({ cmd: 'friendList', requestId: id, refresh: !!refresh });
   }
@@ -2313,6 +2409,7 @@
     f.loaded = true;
     f.error = p.error || null;
     f.list = p.friends || [];
+    f.onTop = chosenFriends();
     renderFriendsPanel();
   }
 
@@ -2336,21 +2433,38 @@
     $('friends-price-row').hidden = $('friends-scope').value !== 'any';
     $('friends-idle').value = s.keepLast ? 'keep' : '';
     var chosen = chosenFriends();
+    var ul = $('friends-list');
+    var sig = JSON.stringify([f.list, f.onTop, $('friends-search').value]);
+    if (ul.dataset.sig !== sig) {
+      ul.dataset.sig = sig;
+      keepFocus(ul, function () { drawFriends(ul); });
+    }
+    Array.prototype.forEach.call(ul.querySelectorAll('input'), function (cb) { cb.checked = chosen.indexOf(cb.value) !== -1; });
+    var msg = '';
+    if (!hasKey) msg = '';
+    else if (f.error) msg = f.error.message || 'Couldn’t reach Steam.';
+    else if (f.loaded && !f.list.length) msg = 'No friends found. Is your friend list private, or is this the right Steam account?';
+    else if (f.loaded) msg = chosen.length ? 'Following ' + chosen.length + ' friend' + (chosen.length === 1 ? '' : 's') + '.' : 'Tick the friends this button should follow.';
+    $('friends-status').textContent = msg;
+  }
+
+  /** The friends, with the ones ticked when the list was loaded on top. Ticking one doesn't move it away under the pointer. */
+  function drawFriends(ul) {
+    var f = state.friends;
     var q = norm($('friends-search').value);
     var list = f.list.slice().sort(function (a, b) {
-      var ca = chosen.indexOf(a.id) !== -1, cb = chosen.indexOf(b.id) !== -1;
+      var ca = f.onTop.indexOf(a.id) !== -1, cb = f.onTop.indexOf(b.id) !== -1;
       if (ca !== cb) return ca ? -1 : 1;
       if (!!a.state !== !!b.state) return a.state ? -1 : 1;
       return collator ? collator.compare(a.name, b.name) : (a.name < b.name ? -1 : 1);
     }).filter(function (fr) { return !q || norm(fr.name).indexOf(q) !== -1; });
-    var ul = $('friends-list');
     ul.textContent = '';
     list.forEach(function (fr) {
       var li = el('li');
       var lab = el('label');
       var cb = el('input');
       cb.type = 'checkbox';
-      cb.checked = chosen.indexOf(fr.id) !== -1;
+      cb.value = fr.id;
       cb.addEventListener('change', function () { toggleFriend(fr.id, cb.checked); });
       var img = el('img');
       img.alt = '';
@@ -2363,12 +2477,6 @@
       li.appendChild(lab);
       ul.appendChild(li);
     });
-    var msg = '';
-    if (!hasKey) msg = '';
-    else if (f.error) msg = f.error.message || 'Couldn’t reach Steam.';
-    else if (f.loaded && !f.list.length) msg = 'No friends found. Is your friend list private, or is this the right Steam account?';
-    else if (f.loaded) msg = chosen.length ? 'Following ' + chosen.length + ' friend' + (chosen.length === 1 ? '' : 's') + '.' : 'Tick the friends this button should follow.';
-    $('friends-status').textContent = msg;
   }
 
   function toggleFriend(id, on) {
@@ -2379,11 +2487,12 @@
     renderFriendsPanel();
   }
 
-  function saveFriendsKey(raw) {
+  /** Saves the Steam Web API key. `line` is the message line next to the box it was typed in. */
+  function saveFriendsKey(raw, line) {
     var v = String(raw || '').trim();
-    $('friends-key-msg').textContent = '';
+    $('friends-key-msg').textContent = $('opt-steam-api-key-msg').textContent = '';
     if (v && !/^[A-Fa-f0-9]{32}$/.test(v)) {
-      $('friends-key-msg').textContent = 'That doesn’t look like a Steam Web API key (32 letters and numbers, 0-9 and A-F).';
+      line.textContent = 'Not saved: that doesn’t look like a Steam Web API key (32 letters and numbers, 0-9 and A-F).';
       return;
     }
     state.global.steamApiKey = v;
@@ -2391,13 +2500,15 @@
     saveGlobal();
     $('opt-steam-api-key').value = v;
     $('friends-key').value = '';
+    if (state.mode !== 'friends') return;
     renderFriendsPanel();
     setTimeout(function () { requestFriends(true); requestSlot(false); }, 300);
   }
 
   function bindFriends() {
-    $('friends-key-save').addEventListener('click', function () { saveFriendsKey($('friends-key').value); });
-    $('friends-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveFriendsKey($('friends-key').value); } });
+    var save = function () { saveFriendsKey($('friends-key').value, $('friends-key-msg')); };
+    $('friends-key-save').addEventListener('click', save);
+    $('friends-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
     $('friends-key-open').addEventListener('click', function () { send({ event: 'openUrl', payload: { url: 'https://steamcommunity.com/dev/apikey' } }); });
     $('friends-refresh').addEventListener('click', function () { requestFriends(true); requestSlot(false); });
     $('friends-search').addEventListener('input', renderFriendsPanel);
@@ -2417,6 +2528,7 @@
     var line = $('price-region');
     if (state.global.priceCountry) {
       line.textContent = 'Prices are shown for: ' + $('opt-price-country').selectedOptions[0].textContent + '.';
+      line.title = '';
       return;
     }
     line.textContent = 'Checking which region Steam detects\u2026';
@@ -2427,7 +2539,8 @@
     if (state.global.priceCountry) return;
     $('price-region').textContent = p.currency
       ? 'Steam currently detects your region from your connection and gives prices in ' + p.currency + '. If that\u2019s not your currency, pick a country above.'
-      : 'Couldn\u2019t check which region Steam detects right now' + (p.error ? ' (' + p.error + ')' : '') + '.';
+      : 'Couldn\u2019t reach Steam to check which region it detects. Prices still follow that region once it can be reached.';
+    $('price-region').title = p.currency ? '' : String(p.error || '');
   }
 
   // ------------------------------------------------------- icons folder
@@ -2602,11 +2715,7 @@
     $('opt-icon-style').addEventListener('change', function (e) { state.global.iconStyle = e.target.value; saveGlobal(); renderIconStyle(); });
     $('opt-steam-path').addEventListener('change', function (e) { state.global.steamPath = e.target.value.trim(); saveGlobal(); requestLibrary(true); });
     $('opt-icon-folder').addEventListener('change', function (e) { onFolderInput(e.target.value.trim()); });
-    $('opt-steam-api-key').addEventListener('change', function (e) {
-      state.global.steamApiKey = e.target.value.trim();
-      saveGlobal();
-      if (state.mode === 'friends') { state.friends.error = null; setTimeout(function () { requestFriends(true); requestSlot(false); }, 300); }
-    });
+    $('opt-steam-api-key').addEventListener('change', function (e) { saveFriendsKey(e.target.value, $('opt-steam-api-key-msg')); });
     $('opt-store-open').addEventListener('change', function (e) { state.global.storeOpen = e.target.value; saveGlobal(); });
     $('opt-price-country').addEventListener('change', function (e) { state.global.priceCountry = e.target.value; saveGlobal(); requestStoreRegion(); });
     $('folder-move').addEventListener('click', function () { finishFolder(true); });
@@ -2620,7 +2729,7 @@
       toPlugin({ cmd: 'iconFolderInfo', path: state.global.iconFolder, requestId: id });
     });
     $('opt-cdn').addEventListener('change', function (e) { state.global.cdn = e.target.checked; saveGlobal(); });
-    $('opt-sgdb-key').addEventListener('change', function (e) { saveSgKey(e.target.value); });
+    $('opt-sgdb-key').addEventListener('change', function (e) { saveSgKey(e.target.value, $('opt-sgdb-key-msg')); });
     $('opt-sgdb-humor').addEventListener('change', function (e) { state.global.sgdbHumor = e.target.checked; saveGlobal(); sgFiltersChanged(); });
     $('opt-sgdb-nsfw').addEventListener('change', function (e) { state.global.sgdbNsfw = e.target.checked; saveGlobal(); sgFiltersChanged(); });
   }

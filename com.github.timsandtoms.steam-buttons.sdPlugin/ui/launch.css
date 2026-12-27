@@ -22,10 +22,11 @@ main { padding: 12px 14px 20px; }
 label, .label { display: block; margin: 0 0 5px; font-weight: 600; color: var(--text); }
 .hint { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 .hint:empty { display: none; }
+.hint.warn { color: var(--warn); }
 code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
 code { background: var(--field); padding: 0 4px; border-radius: 3px; }
 
-input[type="text"], select {
+input[type="text"], input[type="password"], input[type="number"], select {
   width: 100%;
   min-height: 30px;
   padding: 5px 8px;
@@ -83,7 +84,8 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); cursor: pointer;
 }
 .icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.icon-btn:disabled { opacity: .6; cursor: progress; }
+.icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+.icon-btn.busy:disabled { opacity: .6; cursor: progress; }
 .icon-btn.busy svg { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .icon-btn.busy svg { animation: none; } }
@@ -99,7 +101,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 }
 .current-text { flex: 1; min-width: 0; }
 .current-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.current-sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.current-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .current.busy .current-sub::after { content: " Loading icon…"; }
 
 .combo { display: flex; gap: 6px; align-items: stretch; }
@@ -174,6 +176,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 details.block > summary, details.diag > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 details.block[open] > summary { margin-bottom: 8px; }
 .setting { margin: 0 0 12px; }
+.settings-intro { margin: 0; }
 .check { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px; font-weight: 400; }
 .check input { margin-top: 3px; }
 .diag { margin-top: 10px; }
@@ -211,7 +214,7 @@ pre#diag {
 .crop-center-row { margin: 0 0 10px; }
 
 /* undo / redo */
-.icon-history { margin-top: 8px; }
+.row.icon-history { margin-top: 8px; }
 .icon-history[hidden] { display: none; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn:disabled:hover { border-color: var(--line); }

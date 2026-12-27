@@ -16,7 +16,6 @@ body.mode-recent .only-picker, body.mode-friends .only-picker { display: none; }
 .pool-games-label { display: block; margin-top: 12px; }
 .pool-row select, .pool-row input { flex: 1 1 auto; min-width: 0; width: auto; }
 .pool-row #pool-sort { flex: 0 0 auto; }
-#pool-name { min-height: 30px; padding: 5px 8px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
 .pool-items { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 .pool-items:empty { display: none; }
 .pool-items li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--field); }
@@ -24,15 +23,17 @@ body.mode-recent .only-picker, body.mode-friends .only-picker { display: none; }
 .pool-items li.dragging { opacity: .5; }
 .pool-items li.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
 .pool-items li[draggable="true"] { cursor: grab; }
-.pool-items li.current { box-shadow: inset 3px 0 0 var(--accent); }
+.pool-items li.picked { box-shadow: inset 3px 0 0 var(--accent); }
 .pool-items img { width: 26px; height: 26px; border-radius: 3px; background: #000; flex: none; object-fit: cover; }
 .pool-items .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pool-items .icon-btn { width: 26px; height: 26px; min-height: 0; padding: 0; flex: none; }
 .pool-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; }
 .pool-checks label { display: flex; gap: 6px; align-items: center; font-weight: 400; margin: 0; }
 #pool-panel > label:not(.check), #pool-panel .only-knob > label { margin-top: 14px; }
-#slot-held { margin: -8px 0 18px; }
-.friends-head { margin-top: 14px; }
+#slot-held { margin: 0 0 14px; font-size: 12px; }
+.row.friends-head { margin-top: 14px; }
+#friends-setup .row { flex-wrap: nowrap; margin-top: 0; }
+#friends-setup .btn { flex: none; }
 .friends-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 280px; overflow-y: auto;
   border: 1px solid var(--line); border-radius: var(--radius); }
 .friends-list:empty { display: none; }
@@ -48,14 +49,13 @@ body.mode-recent .only-picker, body.mode-friends .only-picker { display: none; }
 #friends-panel > label:not(.check) { margin-top: 14px; }
 .note-box { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
 .note-box p { margin: 0 0 8px; }
-.rank-row input { width: 5.5em; min-height: 30px; padding: 5px 8px; color: var(--text); background: var(--field);
-  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
+.rank-row #rank { width: 5.5em; }
 .rank-row .hint { margin: 0; }
 .recent-list { max-height: 260px; overflow-y: auto; }
 
 /* Launch Recent */
 .current { margin-top: 10px; }
-.name-check { margin-top: 10px; }
+.name-check { margin: 10px 0 14px; }
 .recent-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .recent-list:empty { display: none; }
 .recent-list li { margin: 0; }

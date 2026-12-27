@@ -67,9 +67,10 @@
 
     <label for="friends-idle">When nobody is playing</label>
     <select id="friends-idle">
-      <option value="">Show a friend who is online (Online, then Away, then Busy), else the default icon</option>
+      <option value="">Show a friend who is online</option>
       <option value="keep">Keep the last game</option>
     </select>
+    <p class="hint">Online friends come first, then Away, then Busy. With nobody online, the button shows its default icon.</p>
   </section>
 
   <!-- Pool Knob / Pool Display: pools of games to pick from -->
@@ -146,7 +147,7 @@
   </section>
 
   <!-- shown on Launch Recent and Launch Friends buttons while their panel is open -->
-  <p class="hint note-box" id="slot-held" hidden>While this panel is open the button stays on what it shows now, so you can
+  <p class="note-box" id="slot-held" hidden>While this panel is open the button stays on what it shows now, so you can
     edit its icon. It catches up once you open a different button or close the panel.</p>
 
   <!-- 1. URL -->
@@ -198,7 +199,7 @@
       </div>
       <span id="count" class="counts" aria-live="polite"></span>
       <button type="button" id="clear-custom" class="link" hidden
-              title="Forget remembered custom AppIDs that no button is using">Clear unused custom entries</button>
+              title="Forget the custom AppIDs that no button uses. One that is only used on another profile is remembered again when you open that button&#8217;s settings.">Clear unused custom entries</button>
     </div>
 
     <ul id="list" role="listbox" aria-label="Steam library" hidden></ul>
@@ -340,46 +341,53 @@
           <button type="button" id="crop-reset" class="btn">Reset</button>
           <button type="button" id="crop-done" class="btn">Done</button>
         </div>
-        <p class="hint">Drag the picture to move it, or use the arrow buttons - they move the picture itself, the same way dragging does. Scroll, the slider, or the +/&minus; buttons zoom; below 100% shows more of the art. The rotate buttons and slider turn the picture; the square always stays full, with black in any corner the picture doesn't reach.</p>
+        <p class="hint">Drag the picture, or use the arrows, to move it. Scroll over it, or use the slider, to zoom; zooming out all the
+          way shows more of the art. Anything the picture doesn&#8217;t reach is black.</p>
       </div>
     </div>
   </section>
 
-  <!-- 5. Settings -->
+  <!-- 5. Settings: shared by every button of the plugin -->
   <details id="settings" class="block">
     <summary>Settings</summary>
+    <p class="hint settings-intro">These apply to every Steam Buttons key.</p>
 
+    <h2 class="section-title">Newly picked games</h2>
     <div class="setting">
       <label for="opt-default-method">Default for new selections</label>
-      <select id="opt-default-method">
+      <select id="opt-default-method" aria-describedby="opt-default-method-hint">
         <option value="run">steam://run/&lt;appid&gt;</option>
         <option value="launch">steam://launch/&lt;appid&gt;</option>
         <option value="dialog">steam://launch/&lt;appid&gt;/dialog</option>
       </select>
+      <p class="hint" id="opt-default-method-hint">How a newly picked game is started. Launch buttons you already have keep their own
+        method; Launch Recent, Launch Friends and the pools always use this one.</p>
     </div>
 
     <div class="setting">
       <label for="opt-icon-style">Default button icon for new entries</label>
-      <select id="opt-icon-style">
+      <select id="opt-icon-style" aria-describedby="opt-icon-style-hint">
         <option value="cover">Cover art, cropped to a square</option>
         <option value="fit">Cover art, whole image</option>
         <option value="icon">Small game icon</option>
       </select>
-      <p class="hint">Each button can override this in its own Button icon setting.</p>
+      <p class="hint" id="opt-icon-style-hint">Launch buttons you already have keep their own icon. Launch Recent, Launch Friends and
+        the pools use this for every game that has no saved icon of its own.</p>
     </div>
 
+    <h2 class="section-title">Files and artwork</h2>
     <div class="setting">
       <label for="opt-steam-path">Steam folder</label>
       <input id="opt-steam-path" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="Detected automatically">
-      <p class="hint">Only needed if Steam lives somewhere unusual.</p>
+      <p class="hint">Only needed if the plugin doesn&#8217;t find Steam by itself.</p>
     </div>
 
     <div class="setting">
       <label for="opt-icon-folder">Icons folder</label>
-      <input id="opt-icon-folder" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="The plugin's data folder">
-      <p class="hint">Icons that differ from the default are saved here per game, e.g. <code>Half-Life 2 (Steam 220).jpg</code>,
-        and used whenever that game is put on a button. Replace or delete a file and buttons follow within a few seconds.
-        Leave empty for the plugin's data folder.</p>
+      <input id="opt-icon-folder" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="The plugin&#8217;s data folder">
+      <p class="hint">Icons that differ from the default are saved here, one file per game, such as
+        <code>Half-Life 2 (Steam 220).jpg</code>. Replace or delete a file, and the buttons follow within a few seconds.
+        Leave empty for the plugin&#8217;s data folder.</p>
       <div id="folder-ask" class="note-box" hidden>
         <p id="folder-ask-text"></p>
         <div class="row tight">
@@ -391,15 +399,22 @@
       <p id="folder-msg" class="hint" role="status" aria-live="polite"></p>
     </div>
 
+    <label class="check"><input type="checkbox" id="opt-cdn"> <span>Look up missing artwork and names online (Steam&#8217;s servers)</span></label>
+
+    <h2 class="section-title">Launch Friends and prices</h2>
     <div class="setting">
       <label for="opt-steam-api-key">Steam Web API key</label>
       <input id="opt-steam-api-key" type="password" class="mono" spellcheck="false" autocomplete="off" placeholder="Needed for Launch Friends">
-      <p class="hint">From steamcommunity.com/dev/apikey. Only Launch Friends uses it: to see what the friends you follow are
-        playing (one request every 30 seconds while a Launch Friends key is on screen), to load your friend list when you open
-        its panel, and to get your list of owned games (every 30 minutes). Steam allows 100,000 requests a day per key; the
-        plugin never makes more than 30 a minute or 20,000 a day, and pauses when Steam asks it to slow down. Store prices
-        don&#8217;t use the key: each game&#8217;s price is looked up at most once an hour, and no more than 30 prices every
-        5 minutes. The key is stored in OpenDeck&#8217;s plugin settings on this computer and only ever sent to Steam.</p>
+      <p id="opt-steam-api-key-msg" class="hint warn" role="status" aria-live="polite"></p>
+      <p class="hint">Free from steamcommunity.com/dev/apikey. Only Launch Friends uses it. Stored in OpenDeck&#8217;s plugin settings on
+        this computer, and only sent to Steam.</p>
+      <details class="diag">
+        <summary>How often Steam is asked</summary>
+        <p class="hint">What your friends are playing: every 30 seconds, while a Launch Friends key is on screen. Your friend list: when
+          you open this panel. Your owned games: every 30 minutes. Steam allows 100,000 requests a day per key; the plugin never makes
+          more than 30 a minute or 20,000 a day, and pauses when Steam asks it to slow down. Prices don&#8217;t use the key: each
+          game&#8217;s price is looked up at most once an hour, and no more than 30 prices every 5 minutes.</p>
+      </details>
     </div>
     <div class="setting">
       <label for="opt-store-open">Store pages open in</label>
@@ -422,14 +437,16 @@
       <p id="price-region" class="hint" role="status" aria-live="polite"></p>
     </div>
 
-    <label class="check"><input type="checkbox" id="opt-cdn"> <span>Look up missing artwork and names online (Steam’s servers)</span></label>
+    <h2 class="section-title">SteamGridDB</h2>
     <div class="setting">
       <label for="opt-sgdb-key">SteamGridDB API key</label>
       <input id="opt-sgdb-key" type="password" class="mono" spellcheck="false" autocomplete="off" placeholder="Needed for the SteamGridDB icon option">
-      <p class="hint">Free from steamgriddb.com (Preferences &rarr; API). Stored in OpenDeck's plugin settings on this computer and only sent to steamgriddb.com.</p>
+      <p id="opt-sgdb-key-msg" class="hint warn" role="status" aria-live="polite"></p>
+      <p class="hint">Free from steamgriddb.com (Preferences &rarr; API). Stored in OpenDeck&#8217;s plugin settings on this computer, and
+        only sent to steamgriddb.com.</p>
     </div>
-    <label class="check"><input type="checkbox" id="opt-sgdb-humor"> <span>SteamGridDB: include assets tagged as Humor</span></label>
-    <label class="check"><input type="checkbox" id="opt-sgdb-nsfw"> <span>SteamGridDB: include assets tagged as NSFW</span></label>
+    <label class="check"><input type="checkbox" id="opt-sgdb-humor"> <span>Include artwork tagged as Humor</span></label>
+    <label class="check"><input type="checkbox" id="opt-sgdb-nsfw"> <span>Include artwork tagged as NSFW</span></label>
 
     <details class="diag">
       <summary>Scan details</summary>

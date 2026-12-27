@@ -7,17 +7,23 @@ What changed in each release of Steam Buttons, newest first.
 ### Changed
 
 - Pressing a **Launch Recent** key always launches the game it shows.
+- The plugin's **Settings** are in groups, and explain which buttons a change affects.
 
 ### Fixed
 
 - A key could stay without a picture until OpenDeck was restarted, if Steam's artwork couldn't be loaded the first time. The plugin now keeps looking, and looks again when you open the key's panel.
 - After you plug in or remove a device, OpenDeck could put the same picture on every key. The plugin now puts the right ones back within about ten seconds.
+- After you plug in or remove a device, opening a button's panel could bring back an older game or icon.
 - A game's artwork that is slightly damaged or in an unusual format now shows on the key instead of nothing.
 - **Launch Friends** could stop updating until OpenDeck was restarted. If you opened its panel while nobody was playing, it also didn't pick up a new game until you closed the panel.
 - Your Steam Web API key could appear in error messages and in OpenDeck's log on your computer.
 - Changing the default icon style no longer turns the icons of older buttons into saved icons.
 - Saved icons are no longer forgotten when the icons folder is on a drive that isn't connected.
 - Turning a knob quickly could leave an earlier game's picture on the key.
+- **Clear unused custom entries** could forget games that a button on another profile uses. They are remembered again when you open that button's panel, and games in a pool are kept.
+- In the crop editor, the arrow, zoom and rotate buttons work from the keyboard.
+- Settings now says so when an API key you paste there can't be right.
+- Clicking a launch option no longer drops parts of the URL that contain a `/`.
 
 ## v1.3.0-beta.1 (2026-12-20)
 

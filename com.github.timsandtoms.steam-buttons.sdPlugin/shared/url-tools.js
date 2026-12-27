@@ -1,8 +1,8 @@
 /*
  * Steam Buttons - steam:// URL helpers.
  *
- * Loaded by the property inspector (as a plain <script>) and required by the
- * plugin backend, so the logic that rewrites URLs lives in exactly one place.
+ * Loaded by the settings panel as a plain <script>. The plugin program has its own
+ * copy of the two parts it needs (forGame and normalizeForOpen) in rust/src/urltools.rs.
  *
  * URL shapes understood (grammar: <verb>/<id>[/<mode>]/<language>/<args>/):
  *   steam://run/<appid>                          "run"
@@ -28,9 +28,9 @@
     try { return decodeURIComponent(s); } catch (e) { return s; }
   }
 
-  // Encode only what would break a launch-options segment. Existing %XX is kept.
+  // Encode only what would break a launch-options segment. parse() decodes, so a % is always a real one.
   function encodeArgs(args) {
-    return String(args).replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]/g, function (ch) {
+    return String(args).replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]/gu, function (ch) {
       return encodeURIComponent(ch);
     });
   }
@@ -55,7 +55,8 @@
     var mode = '';
     if (verb === 'launch') mode = segs.length ? safeDecode(segs.shift()) : '';
     var lang = segs.length ? safeDecode(segs[0]) : '';
-    var args = segs.length > 1 ? safeDecode(segs[1]) : '';
+    // A / typed inside the launch options belongs to them; the one that ends the URL doesn't.
+    var args = safeDecode(segs.slice(1).join('/').replace(/\/$/, ''));
     return { verb: verb, id: id, mode: mode, lang: lang, args: args };
   }
 
@@ -171,7 +172,7 @@
     var s = String(url || '').trim();
     if (!/^steam:\/\/\S/i.test(s.replace(/ /g, '%20'))) return null;
     if (/[\u0000-\u001f\u007f]/.test(s)) return null;
-    return s.replace(/[^\x21-\x7e]|["<>\\^`{|}]/g, function (ch) {
+    return s.replace(/[^\x21-\x7e]|["<>\\^`{|}]/gu, function (ch) {
       return encodeURIComponent(ch);
     });
   }
