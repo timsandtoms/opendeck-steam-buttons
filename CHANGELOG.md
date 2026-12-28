@@ -4,6 +4,8 @@ What changed in each release of Steam Buttons, newest first.
 
 ## Unreleased
 
+## v1.3.0 (2026-12-27)
+
 Everything new since v1.2.0, including the changes from the beta in between.
 
 ### Changed
