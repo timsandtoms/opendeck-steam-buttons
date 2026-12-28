@@ -4,6 +4,8 @@ What changed in each release of Steam Buttons, newest first.
 
 ## Unreleased
 
+## v1.3.1 (2026-12-27)
+
 ### Fixed
 
 - If OpenDeck was slow to answer when you opened a button's panel, changing a setting right away could erase your pools or put older settings back.
