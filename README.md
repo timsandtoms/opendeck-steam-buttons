@@ -83,6 +83,6 @@ Building the plugin, testing it and publishing releases is described in [DEVELOP
 
 ## License
 
-[MIT](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/LICENSE)
+[MIT](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/LICENSE). The games in the screenshots aren't ours: they belong to their makers, and are only there as examples. See [licenses and credits](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/com.github.timsandtoms.steam-buttons.sdPlugin/THIRD-PARTY-LICENSES.md) for them, and for the libraries the plugin uses.
 
 Not affiliated with or endorsed by Valve. Steam is a trademark of Valve Corporation.

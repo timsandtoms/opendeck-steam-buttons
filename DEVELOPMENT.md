@@ -19,12 +19,13 @@ All commands are run from the root of the repo (the folder with `README.md` in i
 | [`README.md`](README.md) | Users | What the plugin does, installing it, the first steps, privacy. OpenDeck shows this page to everyone who looks at the plugin, always the version on `main`. |
 | [`com.github.timsandtoms.steam-buttons.sdPlugin/README.md`](com.github.timsandtoms.steam-buttons.sdPlugin/README.md) | Users | The user guide: every control and setting, and troubleshooting. It's also in the zip. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Users | What changed in each version. It's also the text of the releases. |
+| [`com.github.timsandtoms.steam-buttons.sdPlugin/THIRD-PARTY-LICENSES.md`](com.github.timsandtoms.steam-buttons.sdPlugin/THIRD-PARTY-LICENSES.md) | Users | The licenses of the libraries, the font and the game art in the screenshots. It's also in the zip, because most of those licenses ask for that. |
 | `DEVELOPMENT.md` | Developers | This page. |
 
 - Say each thing in one place, and link to it from the others.
-- Links in the first three need the full `https://` address, because they are also read outside GitHub's file view, where relative links don't work. Images are the exception: a relative path to a picture works on GitHub and in OpenDeck. Links to a heading on the same page (`#settings`) are fine.
+- Links in the first four need the full `https://` address, because they are also read outside GitHub's file view, where relative links don't work. Images are the exception: a relative path to a picture works on GitHub and in OpenDeck. Links to a heading on the same page (`#settings`) are fine.
 - A change to the settings page usually needs a change to the user guide in the same commit.
-- Screenshots only show games that share their art under a free license.
+- Screenshots only show games that share their art under a free license. Add each new game to [the list](com.github.timsandtoms.steam-buttons.sdPlugin/THIRD-PARTY-LICENSES.md#game-art-in-the-screenshots).
 - Make a screenshot at least 1382 pixels wide. OpenDeck shows the README's pictures between about 690 and 960 pixels wide in the windows of common devices, so the details stay sharp, and there's no way to zoom in there.
 
 ## What's in the repo
@@ -56,6 +57,16 @@ The tests live next to the code in [`rust/src/`](rust/src). GitHub runs them on 
 | `cargo test --manifest-path rust/Cargo.toml` | *Test: run unit tests* |
 
 The first run downloads and compiles the libraries the plugin uses, so it takes a few minutes. Later runs are quick. It should end with `test result: ok.` and `0 failed`.
+
+## Changing or updating a library
+
+After you change [`rust/Cargo.toml`](rust/Cargo.toml) or run `cargo update`, write the list of licenses again, and commit it together with the change:
+
+```
+node scripts/licenses.js
+```
+
+It says that the list is up to date, or that it updated it. If you forget, the *check* job on GitHub fails and says so.
 
 ## Building and testing locally: `scripts/package.js`
 
