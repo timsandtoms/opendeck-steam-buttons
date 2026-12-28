@@ -4,11 +4,16 @@ What changed in each release of Steam Buttons, newest first.
 
 ## Unreleased
 
+Everything new since v1.2.0, including the changes from the beta in between.
+
 ### Changed
 
+- **Node.js is no longer needed.** The plugin's background program is now a single small native program, rewritten in Rust. All the features from v1.2.0 are still there.
+- The zip includes programs for Windows (64-bit), macOS (Apple Silicon and Intel) and Linux (x64 and ARM64).
 - Pressing a **Launch Recent** key always launches the game it shows.
 - The plugin's **Settings** are in groups, and explain which buttons a change affects.
 - The user guide covers all five actions and every setting, and is easier to look things up in.
+- The zip includes the licenses of the libraries and the font that the plugin uses, in `THIRD-PARTY-LICENSES.md`.
 
 ### Fixed
 
