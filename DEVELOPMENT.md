@@ -22,14 +22,17 @@ All commands are run from the root of the repo (the folder with `README.md` in i
 | `DEVELOPMENT.md` | Developers | This page. |
 
 - Say each thing in one place, and link to it from the others.
-- Links in the first three need the full `https://` address, because they are also read outside GitHub's file view, where relative links don't work. Links to a heading on the same page (`#settings`) are fine.
+- Links in the first three need the full `https://` address, because they are also read outside GitHub's file view, where relative links don't work. Images are the exception: a relative path to a picture works on GitHub and in OpenDeck. Links to a heading on the same page (`#settings`) are fine.
 - A change to the settings page usually needs a change to the user guide in the same commit.
+- Screenshots only show games that share their art under a free license.
+- Make a screenshot at least 1382 pixels wide. OpenDeck shows the README's pictures between about 690 and 960 pixels wide in the windows of common devices, so the details stay sharp, and there's no way to zoom in there.
 
 ## What's in the repo
 
 - [`com.github.timsandtoms.steam-buttons.sdPlugin/`](com.github.timsandtoms.steam-buttons.sdPlugin) is the plugin folder OpenDeck installs: the [manifest](com.github.timsandtoms.steam-buttons.sdPlugin/manifest.json), the icons, and the settings page ([`ui/`](com.github.timsandtoms.steam-buttons.sdPlugin/ui), plain HTML and JavaScript that OpenDeck shows).
 - [`rust/`](rust) is the plugin's background program, written in Rust. It is compiled into one file per platform, which goes into the plugin's `bin/` folder. Users need nothing else installed.
 - [`scripts/`](scripts) has small Node.js helpers for building and releasing. Node is only needed on your computer for these, never by users.
+- [`docs/images/`](docs/images) has the README's screenshots. Each one is there as a PNG, which the README uses, and as an SVG, which stays sharp at any size.
 - [`.github/workflows/`](.github/workflows) has what GitHub runs: the tests on every push, the release build, and updating old release notes.
 - [`.vscode/`](.vscode) has the tasks for VS Code's *Terminal → Run Task…* menu.
 

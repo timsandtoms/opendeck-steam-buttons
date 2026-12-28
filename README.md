@@ -4,6 +4,8 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 
 **Using the plugin?** This page gets you started, and the [user guide](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/com.github.timsandtoms.steam-buttons.sdPlugin/README.md) explains every control. The [changelog](https://github.com/timsandtoms/opendeck-steam-buttons/blob/main/CHANGELOG.md) says what's new in each version.
 
+![OpenDeck with a 15-key device. Eleven keys show the covers of games and one shows two friends. The settings of the selected key are below the keys, and the five Steam Buttons actions are in the list on the right.](docs/images/window-keys.png)
+
 ## Features
 
 - **Your whole library in one list**: installed games, games you own but haven't installed, and your non-Steam shortcuts, with filters and search.
@@ -18,6 +20,20 @@ Launch Steam games, programs and non-Steam shortcuts from an [OpenDeck](https://
 - **Pools of games on knobs**: make pools like "Multiplayer" or "Singleplayer", browse one with a knob (in order or at random), and launch from the knob or from a Pool Display key.
 - **Icons are saved per game**: a custom icon follows its game to every button that shows it, and is kept as a picture in a folder you choose.
 - Works on **Windows, macOS and Linux**, including Flatpak Steam.
+
+## Screenshots
+
+**Browse games with knobs.** Give a knob a pool of games, turn it to go through them, and press it to launch the one it shows. A Pool Display key, like the one with the tower here, shows the latest pick.
+
+![OpenDeck with a device that has ten keys and four knobs. Three knobs each show a game from their own pool, and the Pool Editor is open below them.](docs/images/window-knobs.png)
+
+**Pick a game.** Type part of its name, or scroll through your library.
+
+![The settings of a Launch key, with a search box and a list of games.](docs/images/panel-list.png)
+
+**Crop the icon yourself.** Drag, zoom and rotate the art until it fits the key.
+
+![The crop editor: a picture of a penguin, with controls to zoom, move and rotate it.](docs/images/panel-crop.png)
 
 ## Requirements
 
