@@ -54,6 +54,7 @@
     sgdbNsfw: false,
     customApps: []            // [{ id: '730', name: 'Counter-Strike 2' }]
   };
+  var SECRETS = ['steamApiKey', 'sgdbKey'];   // only kept in OpenDeck's settings, never in the panel's own copy
 
   var MAX_ROWS = 200;
   var MAX_CUSTOM = 200;
@@ -77,9 +78,10 @@
     slot: { game: null, items: [], held: false, steamFound: true, loaded: false, reqId: 0, extra: {} },
     friends: { list: [], loaded: false, reqId: 0, error: null, onTop: [] },
     pool: { editing: '', deleteArmed: false, drag: -1 },
-    storedWait: {}, folder: { reqId: 0, pending: null },
+    storedWait: new Map(), folder: { reqId: 0, pending: null },
     got: { settings: false, global: false },   // which of the two answers asked for at the start have arrived
     global: clone(DEFAULT_GLOBAL),
+    early: { shown: null, changed: false },    // the global settings shown before OpenDeck sent them, and if they were changed
     libGames: [], games: [], meta: null, base: '', httpOk: null,
     loaded: false, scanning: false, scanTimer: null, scanNote: null, manualScan: false,
     open: false, active: -1, rows: [],
@@ -142,6 +144,7 @@
       send({ event: 'getGlobalSettings', context: uuid });
       // Don't wait forever for the answers.
       setTimeout(function () { init(true); }, 900);
+      setTimeout(function () { if (!state.got.global) onGlobal(null); }, 10000);
     };
     state.ws.onmessage = function (ev) {
       var msg;
@@ -152,8 +155,7 @@
 
   function onMessage(msg) {
     if (msg.event === 'didReceiveGlobalSettings') {
-      mergeGlobal((msg.payload && msg.payload.settings) || {});
-      state.got.global = true;
+      onGlobal((msg.payload && msg.payload.settings) || {});
       if (state.initDone) { rebuildGames(); renderAll(); } else if (state.got.settings) init(false);
     } else if (msg.event === 'didReceiveSettings') {
       var s = (msg.payload && msg.payload.settings) || {};
@@ -232,9 +234,32 @@
     } catch (e) { /* storage unavailable */ }
   }
 
+  /** Keeps a copy for when OpenDeck answers late. The API keys aren't in it. */
+  function saveLocalGlobal() {
+    var copy = {};
+    Object.keys(state.global).forEach(function (k) { if (SECRETS.indexOf(k) === -1) copy[k] = state.global[k]; });
+    try { window.localStorage.setItem('steam-buttons.global', JSON.stringify(copy)); } catch (e) { /* ignore */ }
+  }
+
   function saveGlobal() {
+    // OpenDeck replaces all the settings at once, so saving before it sent them would erase the API keys.
+    if (!state.got.global) { state.early.changed = true; return; }
     send({ event: 'setGlobalSettings', context: state.uuid, payload: state.global });
-    try { window.localStorage.setItem('steam-buttons.global', JSON.stringify(state.global)); } catch (e) { /* ignore */ }
+    saveLocalGlobal();
+  }
+
+  /** OpenDeck sent the global settings (null: it didn't, and we stop waiting). Keeps what was changed before that. */
+  function onGlobal(settings) {
+    var mine = state.global, early = state.early;
+    state.got.global = true;
+    state.early = { shown: null, changed: false };
+    if (settings) mergeGlobal(settings);
+    if (settings && early.changed) {
+      Object.keys(mine).forEach(function (k) {
+        if (JSON.stringify(mine[k]) !== JSON.stringify(early.shown[k])) state.global[k] = mine[k];
+      });
+    }
+    if (early.changed) saveGlobal(); else if (settings) saveLocalGlobal();
   }
 
   /**
@@ -288,7 +313,10 @@
 
   function init(fromTimeout) {
     if (state.initDone) return;
-    if (fromTimeout && !state.got.global) loadLocalGlobal();
+    if (fromTimeout && !state.got.global) {
+      loadLocalGlobal();
+      state.early.shown = clone(state.global);
+    }
     state.initDone = true;
     // Buttons saved by older versions have no style of their own (''), so they would follow the
     // default. Pin the current default onto them so they stop changing with it.
@@ -564,10 +592,16 @@
     state.games = games;
   }
 
+  /** The address of the plugin's artwork server, which is always on this computer. Anything else gives ''. */
+  function artworkBase(base) {
+    var m = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/([0-9a-f]+)$/.exec(base);
+    return m ? 'http://127.0.0.1:' + Number(m[1]) + '/' + encodeURIComponent(m[2]) : '';
+  }
+
   function onLibrary(p) {
     finishScan();
     state.meta = p.meta || {};
-    state.base = p.base || '';
+    state.base = artworkBase(p.base);
     state.libGames = p.games || [];
     rebuildGames();
     state.loaded = true;
@@ -1669,7 +1703,7 @@
       if (seq !== sg.seq) return; // a newer request (other tab, filter or game) took over
       sg.loading = false;
       if (r.base && !state.base) {
-        state.base = r.base;
+        state.base = artworkBase(r.base);
         probeHttp().then(function (ok) { state.httpOk = ok; if (!ok) renderSgGrid(true); });
       }
       var known = {};
@@ -1932,15 +1966,15 @@
   function askStored(game) {
     return new Promise(function (resolve) {
       var id = ++state.reqId;
-      state.storedWait[id] = resolve;
+      state.storedWait.set(id, resolve);
       toPlugin({ cmd: 'storedIcon', key: game.key, requestId: id });
       setTimeout(function () { settleStored({ requestId: id, entry: null }); }, 4000);
     });
   }
   function settleStored(p) {
-    var fn = state.storedWait[p.requestId];
-    if (!fn) return;
-    delete state.storedWait[p.requestId];
+    var fn = state.storedWait.get(p.requestId);
+    if (typeof fn !== 'function') return;
+    state.storedWait.delete(p.requestId);
     fn(p.entry || null);
   }
 

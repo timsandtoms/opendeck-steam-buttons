@@ -4,6 +4,11 @@ What changed in each release of Steam Buttons, newest first.
 
 ## Unreleased
 
+### Fixed
+
+- If OpenDeck was slow to answer when you opened a button's panel, changing a setting right away could erase your pools or put older settings back.
+- The settings panel kept a second copy of your Steam and SteamGridDB API keys on your computer. They are now only kept in OpenDeck's plugin settings, and the old copy is removed the next time you open a button's panel.
+
 ## v1.3.0 (2026-12-27)
 
 Everything new since v1.2.0, including the changes from the beta in between.
