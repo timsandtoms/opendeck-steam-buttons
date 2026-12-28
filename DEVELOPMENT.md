@@ -58,16 +58,6 @@ The tests live next to the code in [`rust/src/`](rust/src). GitHub runs them on 
 
 The first run downloads and compiles the libraries the plugin uses, so it takes a few minutes. Later runs are quick. It should end with `test result: ok.` and `0 failed`.
 
-## Changing or updating a library
-
-After you change [`rust/Cargo.toml`](rust/Cargo.toml) or run `cargo update`, write the list of licenses again, and commit it together with the change:
-
-```
-node scripts/licenses.js
-```
-
-It says that the list is up to date, or that it updated it. If you forget, the *check* job on GitHub fails and says so.
-
 ## Building and testing locally: `scripts/package.js`
 
 Builds the plugin zip, so you can try changes in OpenDeck without publishing anything.

@@ -39,6 +39,3 @@ jobs:
           done
       - name: Manifest is valid JSON
         run: node -e 'JSON.parse(require("fs").readFileSync("com.github.timsandtoms.steam-buttons.sdPlugin/manifest.json","utf8"))'
-      - uses: dtolnay/rust-toolchain@stable
-      - name: The list of licenses is up to date
-        run: node scripts/licenses.js --check

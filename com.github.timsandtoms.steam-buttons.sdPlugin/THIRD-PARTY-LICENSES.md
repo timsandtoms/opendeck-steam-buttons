@@ -89,8 +89,6 @@ org.
 
 The plugin's program contains these open-source libraries, written in Rust. Some are only in the program for one system. Where a library lets you choose between licenses, only the one used here is listed.
 
-<!-- Everything below this line is written by scripts/licenses.js, so changes made by hand get lost. -->
-
 ### Apache License 2.0
 
 For Rust's standard library, adler2, atomic-waker, base64, bitflags, block-buffer, bytemuck, cfg-if, chacha20, const-oid, core-foundation, core-foundation-sys, cpufeatures, crc32fast, crypto-common, digest, equivalent, errno, fdeflate, flate2, form_urlencoded, futures-channel, futures-core, futures-sink, futures-task, futures-util, getrandom, hashbrown, http, httparse, hybrid-array, hyper-rustls, idna, idna_adapter, image, indexmap, ipnet, itoa, libc, log, miniz_oxide, moxcms, num-traits, once_cell, openssl-probe, percent-encoding, pin-project-lite, png, pxfm, rand, rand_core, reqwest, rustls, rustls-native-certs, rustls-pki-types, rustls-platform-verifier, security-framework, security-framework-sys, serde, serde_core, serde_json, sha1, signal-hook-registry, smallvec, socket2, stable_deref_trait, sync_wrapper, thiserror, tinyvec, tokio-rustls, tungstenite, typenum, unicode-normalization, url, utf8_iter, utf_types, windows-link, windows-sys, zeroize, zune-core, zune-jpeg:
